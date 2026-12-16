@@ -1,23 +1,24 @@
-# Mesa for NeoSymbian (GL0)
+# Mesa for NeoSymbian (GL0, GL1)
 
-GL0 is a time-boxed spike. It shows that Mesa's freedreno gallium driver, with GLES2 and EGL (surfaceless), builds as
-**static** code for the NeoSymbian user side and links into one program. The user side is ARMv8-A AArch32 with the
+GL0 was a time-boxed spike. It showed that Mesa's freedreno gallium driver, with GLES2 and EGL (surfaceless), builds
+as **static** code for the NeoSymbian user side and links into one program. The user side is ARMv8-A AArch32 with the
 softfp calling convention and P.I.P.S. libc (never an `eabihf` target).
 
-There is no GPU yet. The msm DRM calls go to stubs that fail (`glue/glue_stub.c`). GL1 replaces those stubs with the
-real shim over the kernel driver.
+GL1 adds **`neodrm/`** (Apache-2.0): the libdrm subset freedreno's msm backend and EGL call, over the NeoGpu LDD's
+uAPI v1 (kernel `baseport/arm64/common/inc/neo_gpu.h`, docs `hardware/gpu.md`). See [neodrm](#neodrm-gl1) below.
 
 ## Build
 
 ```sh
 # host: meson >= 1.5, mako, pyyaml, packaging (e.g. a uv venv on PATH); bison >= 3 (macOS: brew install bison,
 # found at /opt/homebrew/opt/bison by build.sh); flex; pkg-config; the browser SDK
-# (NeoSymbian/browser tools/symbian-sdk.sh -> ~/.local/share/neosymbian-sdk)
+# (NeoSymbian/browser tools/symbian-sdk.sh -> ~/.local/share/neosymbian-sdk); the kernel's neo_gpu.h
+# (NEOSYMBIAN_KERNEL=<a NeoSymbian/kernel checkout>, default fork/mesa/../../kernel)
 fork/mesa/neosymbian/build.sh [BUILDDIR]            # default BUILDDIR: fork/mesa/build/symbian (ignored)
 BUILDTYPE=minsize fork/mesa/neosymbian/build.sh DIR  # -Os
 ```
 
-The script runs four steps:
+The script runs five steps:
 1. `meson setup` with `cross-armv8-symbian.txt`. Host system `symbian`, `arm` / `armv8-a`. The compilers are the SDK's
    `armv8-symbian-gcc/g++/ar`. The options are freedreno (msm), GLES2, EGL surfaceless and `opengl=true`. Everything
    else is off: no Vulkan, X11/Wayland, GBM, LLVM, shader cache, zstd, expat, zlib or xmlconfig.
@@ -25,9 +26,12 @@ The script runs four steps:
 2. `ninja` builds only what libgallium, libEGL and libGLESv2 would be linked from. Symbian has no DSOs, so the `.so`
    links themselves are never built, and neither are the host tools (`fd5_layout`, `fd6_layout`).
 3. Those objects and archives are merged into **`BUILDDIR/neosymbian/libneomesa.a`** (about 36 MB with symbols): the
-   static library an EXE links.
-4. `test/egltest.c` is linked into `BUILDDIR/neosymbian/egltest.elf`. The test calls `eglGetPlatformDisplay(SURFACELESS)`,
-   `eglInitialize` and `glGetString`. It links against `libneomesa.a`, the glue stubs, and the C++ runtime a browser
+   static library an EXE links. Its calls to `open`, `close`, `dup`, `fcntl`, `ioctl`, `poll`, `lseek` and `fstat` are
+   renamed to `neosymbian_*` (`objcopy --redefine-sym`), neodrm's (see the device fd below).
+4. `neodrm/neodrm.c` and `neodrm/neodrm_euser.cpp` are compiled: `neodrm.o` and `neodrm_euser.o`, which an EXE links
+   with the archive.
+5. `test/egltest.c` is linked into `BUILDDIR/neosymbian/egltest.elf`. The test calls `eglGetPlatformDisplay(SURFACELESS)`,
+   `eglInitialize` and `glGetString`. It links against `libneomesa.a`, neodrm, the glue stubs, and the C++ runtime a browser
    EXE gets (the browser's `std/cxxrt/src/cxxrt.cpp` plus the self-contained libstdc++ members from the ARMv5TE
    multilib). The link uses the SDK's link mode: P.I.P.S., libm, libpthread and euser resolve against weak stubs of
    their frozen exports, so a symbol P.I.P.S. lacks shows up as undefined. The link has **no undefined symbols**.
@@ -86,21 +90,59 @@ commit. "compat" in the table means this folder, added in the commit that adds t
 | No `sys/syscall.h` (`syscall(SYS_gettid)`) | freedreno_util.h `DBG()` | compat: the pthread id stands in for the tid | compat |
 | `open_memstream` called directly | freedreno/ir3/ir3_shader.c | compat: a tmpfile stand-in. The disasm round trip works; IR3_SHADER_DEBUG dumps print nothing | compat |
 | No `__cxa_atexit`/`__dso_handle` | C++ static destructors | `-fno-use-cxa-atexit` in the cross file (`atexit()`) | compat |
-| No libdrm | freedreno/drm, loader, EGL | `libdrm-stub/`: libdrm 2.4.133's own `xf86drm.h` (MIT) plus Mesa's drm-uapi headers via `libdrm.pc`. The ~25 `drm*` functions Mesa calls are stubs in `glue/glue_stub.c` | compat |
+| No libdrm | freedreno/drm, loader, EGL | `libdrm-stub/`: libdrm 2.4.133's own `xf86drm.h` (MIT) plus Mesa's drm-uapi headers via `libdrm.pc`. The `drm*` functions Mesa calls are neodrm's (GL1) | compat |
 | No `sync()`, `dlsym`, zlib import library | ddebug, EGL (CL events), FD_RD_DUMP | glue stubs; `dlsym` comes from the browser's cxxrt. On the device, zlib is P.I.P.S. `libz` | compat |
 | The C++ runtime | operator new/delete, RTTI vtables, hashtable, `__throw_*`, rwlocks, emulated TLS | The browser's cxxrt plus the libstdc++ members it extracts (`operator new` from build's start-up code in an EXE, from the glue here) | compat |
 
-## For GL1 (not blockers for GL0, but they need decisions)
+## neodrm (GL1)
 
-- **The DRM fd.** EGL surfaceless and pipe_loader find the GPU with `drmGetDevices2`, then `open("/dev/dri/renderD128")`
-  and `drmGetVersion` (the name must be `msm`). P.I.P.S. `open()` can't reach the kernel driver. Either the shim owns
-  an fd range that `open`/`close`/`poll` are routed through (a P.I.P.S. hook), or Mesa's loader opens through a
-  `neosymbian_open_device` hook (a small patch in `loader_open_device`).
-- **ioctl numbers.** The DRM headers take P.I.P.S.'s BSD `<sys/ioccom.h>` encoding, not Linux `_IOC`. The shim should
-  decode `DRM_IOCTL_NR` or the `drmCommand*` index, not compare raw Linux numbers.
-- **Fences.** freedreno uses syncobjs and sync-file fds (`drmSyncobj*`, `poll` on fence fds). They need kernel
-  semantics and a pollable handle, or the driver has to stay on `MSM_WAIT_FENCE` only.
+| File | What |
+|---|---|
+| `neodrm/neodrm.h` | The transport interface (`open`, `close`, `control` = DoControl, `request` = DoRequest waited for, `map` a chunk handle, `close_handle`, `now_ns`) and the `neosymbian_*` libc entry points |
+| `neodrm/neodrm_uapi.h` | uAPI v1 in C, a mirror of `neo_gpu.h` (checked against it, size by size, when `neodrm_euser.cpp` compiles) |
+| `neodrm/neodrm.c` | `drmIoctl`, `drmCommand*`, `drmGetVersion` (msm 1.12), `drmGetCap`, `drmGetDevice(s)2`, `drmPrime*`, `drmSyncobj*`; the DRM fds; `neosymbian_mmap/munmap` (the `os_mmap` hook) |
+| `neodrm/neodrm_euser.cpp` | The device transport over `RBusLogicalChannel` ("NeoGpu"), plus `neosymbian_get_total_physical_memory` (`UserHal::MemoryInfo`). Device only |
+| `neodrm/test/` | The host tests: a mock LDD (`neodrm_mock.c`) and `neodrm_test.c` |
+
+**Host tests:** `fork/mesa/neosymbian/neodrm/test/run.sh` builds `neodrm.c` with the mock using the host's `cc`
+(ASan + UBSan, `-Werror`) and runs it: `neodrm: 144 checks, 0 failed`. The tests go through the calls Mesa makes:
+the device (probe, open, version, caps, `fcntl(F_DUPFD_CLOEXEC)`, `fstat`), params (BSD- and Linux-encoded requests),
+GEM (new, info, the offset as a chunk handle, `mmap`, CPU_PREP with its deadline, madvise, close), submit (bos, cmds,
+FENCE_FD_IN/OUT, SYNCOBJ_IN/OUT, relocs refused, WAIT_FENCE, submit queues), sync objects (create, wait, reset, signal,
+timeline signal and query, sync-file export and import, transfer, `poll`, `SYNC_IOC_MERGE`, `SYNC_IOC_FILE_INFO`),
+prime (export, `lseek`, import) and leaks (every handle, sync object and buffer gone at the end).
+
+**The device fd (decided):** neodrm owns its fds. `/dev/dri/renderD128` opens a fake fd from a range above
+P.I.P.S.'s (`1 << 24`); prime buffers and sync files are fds in the same range. Mesa reaches them because build.sh
+renames the archive's references to eight libc calls to `neosymbian_*`, which handle neodrm's fds and pass every other
+fd on to P.I.P.S. Why not a loader open hook: `loader_open_device` is only the start. The fd is then dup'd
+(`os_dupfd_cloexec`), `close`d in five places, `fstat`ed (the screen table), and sync files are `poll`ed, merged by
+`ioctl` and `lseek`ed. That is a patch at each of those places, against zero Mesa patches for the rename.
+- **Requests** are decoded by command index (the low byte, under the `'d'` group byte), never by whole numbers: the
+  BSD encoding P.I.P.S. uses and Linux's agree on those two bytes.
+- **Sync files** are fds standing for up to 8 sync objects (a snapshot through SYNCOBJ_EXPORT + IMPORT). A submit's
+  FENCE_FD_OUT is a new out sync object, its FENCE_FD_IN the file's objects as in sync objects. `poll` waits through
+  `request` (NOTIFY_SYNCOBJ). A merge past 8 waits for the older file on the CPU.
+- **Timeouts:** msm and DRM pass absolute CLOCK_MONOTONIC times; neodrm turns them into the kernel clock's
+  (`now_ns`).
+- **MSM_BO_CACHED_COHERENT is refused**, so freedreno allocates write-combined buffers only. uAPI v1 treats it as
+  CACHED with maintenance at CPU_PREP/FINI, but freedreno never calls CPU_FINI and writes command buffers with no
+  maintenance.
+
+**Not in uAPI v1, so neodrm refuses or works around them:** opaque sync-object fds (`drmSyncobjHandleToFD` without
+EXPORT_SYNC_FILE; Vulkan interop), importing a fence into an existing sync object (sync-file import and TRANSFER wait
+on the CPU, then signal: only the GL_EXT_semaphore_fd paths use them), GEM_OPEN/FLINK, VM_BIND, userspace fence
+numbers (FENCE_SN_IN), relocs.
+
+**Not tried (GL1 stretch):** a native host build of freedreno + EGL over the mock. Mesa's meson has no darwin KMS
+system, and EGL and the DRI loader assume DSOs there, so it would need host-only Mesa patches.
+
+## Decisions taken in GL1 (from GL0's list)
+
+- **The DRM fd:** neodrm's own fds, reached by renaming libc calls in the archive (above).
+- **ioctl numbers:** decoded by command index (above).
+- **Fences:** sync files over uAPI v1 sync objects (above).
 - **Size.** 15 to 19 MB of code and rodata per EXE that links GL. Before several EXEs use GL, decide between one shared
   GL server process and a DLL (E32 DLLs need a frozen .def, and `__thread`/emutls across a DLL boundary needs checking).
-  Thumb-2 (`-mthumb` with `-mword-relocations`) is untried, but it would likely cut code by about a quarter.
+  Thumb-2 (`-mthumb` with `-mword-relocations`) is untried, but it would likely cut code by about a quarter. (Open.)
 - `-Dopengl=true` also builds desktop GL. GLES-only (`-Dopengl=false`) was not tried.

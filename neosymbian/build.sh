@@ -1,8 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
-# GL0: Mesa (freedreno + GLES2 + EGL surfaceless) as static libraries for the NeoSymbian user side, then the
-# egltest link. Usage: neosymbian/build.sh [BUILDDIR]   (needs meson >= 1.5, mako, pyyaml on PATH and the browser
-# SDK, NeoSymbian/browser tools/symbian-sdk.sh, at $NEOSYMBIAN_SDK or ~/.local/share/neosymbian-sdk)
+# Mesa (freedreno + GLES2 + EGL surfaceless) as static libraries for the NeoSymbian user side, neodrm, then the
+# egltest link. Usage: neosymbian/build.sh [BUILDDIR]   (needs meson >= 1.5, mako, pyyaml on PATH, the browser
+# SDK, NeoSymbian/browser tools/symbian-sdk.sh, at $NEOSYMBIAN_SDK or ~/.local/share/neosymbian-sdk, and the kernel's
+# neo_gpu.h: a NeoSymbian/kernel checkout at $NEOSYMBIAN_KERNEL, default fork/mesa/../../kernel)
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 SRC=$(dirname "$HERE")
@@ -32,11 +33,20 @@ rm -f "$B/neosymbian/libneomesa.a"
 	for f in $INPUTS; do case "$f" in *.a) echo "ADDLIB $B/$f" ;; *) echo "ADDMOD $B/$f" ;; esac; done
 	echo SAVE; echo END
 } | armv8-symbian-ar -M
+# Mesa's open/close/dup/fcntl/ioctl/poll/lseek/fstat go through neodrm, which owns the DRM fds (neodrm/neodrm.h)
+REDEFINE=$(for f in open close dup fcntl ioctl poll lseek fstat; do printf ' --redefine-sym %s=neosymbian_%s' $f $f; done)
+armv8-symbian-objcopy $REDEFINE "$B/neosymbian/libneomesa.a"
 armv8-symbian-ranlib "$B/neosymbian/libneomesa.a"
-# GL0 link test: egltest + the archive + the glue stubs, into an ELF (the real EXE link, into an E32 image, is
+# neodrm: the libdrm subset over the NeoGpu LDD (the EXE links neodrm.o and neodrm_euser.o with the archive)
+KERNEL=${NEOSYMBIAN_KERNEL:-$SRC/../../kernel}
+armv8-symbian-gcc -O2 -Wall -isystem "$HERE/compat" -I"$HERE/libdrm-stub/include" -I"$SRC/include/drm-uapi" \
+	-c "$HERE/neodrm/neodrm.c" -o "$B/neosymbian/neodrm.o"
+armv8-symbian-g++ -O2 -Wall -I"$KERNEL/baseport/arm64/common/inc" -iquote "$HERE/compat" \
+	-c "$HERE/neodrm/neodrm_euser.cpp" -o "$B/neosymbian/neodrm_euser.o"
+# The link test: egltest + the archive + neodrm + the glue stubs, into an ELF (the real EXE link, into an E32 image, is
 # build's build_rust_exe.py)
 armv8-symbian-gcc -O2 -I"$SRC/include" -c "$HERE/test/egltest.c" -o "$B/neosymbian/egltest.o"
-armv8-symbian-gcc -O2 -I"$HERE/compat" -I"$HERE/libdrm-stub/include" -I"$SRC/include/drm-uapi" -c "$HERE/glue/glue_stub.c" -o "$B/neosymbian/glue_stub.o"
+armv8-symbian-gcc -O2 -c "$HERE/glue/glue_stub.c" -o "$B/neosymbian/glue_stub.o"
 # the C++ runtime a browser EXE links (NeoSymbian/browser std/cxxrt: cxxrt.cpp + libstdc++'s self-contained members
 # from the ARMv5TE multilib, as its build.rs does); operator delete from libsupc++ and new from glue_stub.c here
 # (build's start-up code on the device)
@@ -50,7 +60,8 @@ CXXRT="$B/neosymbian/cxxrt.o"
 for m in tree list hashtable_c++0x class_type_info si_class_type_info tinfo dyncast vmi_class_type_info \
 	del_op del_ops del_opv del_opvs; do CXXRT="$CXXRT $B/neosymbian/$m.o"; done
 armv8-symbian-g++ -o "$B/neosymbian/egltest.elf" "$B/neosymbian/egltest.o" -Wl,--gc-sections -Wl,-u,main \
-	-Wl,--start-group "$B/neosymbian/libneomesa.a" "$B/neosymbian/glue_stub.o" $CXXRT -Wl,--end-group \
+	-Wl,--start-group "$B/neosymbian/libneomesa.a" "$B/neosymbian/neodrm.o" "$B/neosymbian/neodrm_euser.o" \
+	"$B/neosymbian/glue_stub.o" $CXXRT -Wl,--end-group \
 	-Wl,-Map,"$B/neosymbian/egltest.map"
 armv8-symbian-gcc -o "$B/neosymbian/egltest-alone.elf" "$B/neosymbian/egltest.o" -Wl,--gc-sections -Wl,-u,main \
 	-Wl,--unresolved-symbols=ignore-all
