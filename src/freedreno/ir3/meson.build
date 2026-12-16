@@ -151,6 +151,7 @@ libfreedreno_ir3 = static_library(
   build_by_default : false,
 )
 
+if with_tests
 test('ir3_disasm',
   executable(
     'ir3_disasm',
@@ -174,3 +175,4 @@ test('ir3_delay_test',
   ),
   suite: ['freedreno'],
 )
+endif
