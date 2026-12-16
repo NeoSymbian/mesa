@@ -55,7 +55,7 @@ u_cnd_monotonic_init(struct u_cnd_monotonic *cond)
       if (
          // pthread_condattr_setclock is not supported on Apple platforms.
          // Instead, they use a relative deadline. See u_cnd_monotonic_timedwait.
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(__symbian__)
          (pthread_condattr_setclock(&condattr, CLOCK_MONOTONIC) == 0) &&
 #endif
          (pthread_cond_init(&cond->cond, &condattr) == 0)) {
@@ -131,6 +131,13 @@ u_cnd_monotonic_timedwait(struct u_cnd_monotonic *cond, mtx_t *mtx,
    struct timespec rel_time;
    timespec_sub_saturate(&rel_time, abs_time, &now_time);
    int rt = pthread_cond_timedwait_relative_np(&cond->cond, mtx, &rel_time);
+#elif defined(__symbian__)
+   struct timespec now_time, rel_time, real_time;
+   timespec_get(&now_time, TIME_MONOTONIC);
+   timespec_sub_saturate(&rel_time, abs_time, &now_time);
+   timespec_get(&now_time, TIME_UTC);
+   timespec_add(&real_time, &now_time, &rel_time);
+   int rt = pthread_cond_timedwait(&cond->cond, mtx, &real_time);
 #else
    int rt = pthread_cond_timedwait(&cond->cond, mtx, abs_time);
 #endif

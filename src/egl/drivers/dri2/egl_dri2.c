@@ -2869,7 +2869,7 @@ dri2_create_sync(_EGLDisplay *disp, EGLenum type, const EGLAttrib *attrib_list)
          goto fail;
       }
 
-#if !defined(__APPLE__) && !defined(__MACOSX)
+#if !defined(__APPLE__) && !defined(__MACOSX) && !defined(__symbian__)
       /* change clock attribute to CLOCK_MONOTONIC */
       ret = pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
 
@@ -3036,7 +3036,11 @@ dri2_client_wait_sync(_EGLDisplay *disp, _EGLSync *sync, EGLint flags,
 
             /* We override the clock to monotonic when creating the condition
              * variable. */
+#ifdef __symbian__
+            clock_gettime(CLOCK_REALTIME, &current);
+#else
             clock_gettime(CLOCK_MONOTONIC, &current);
+#endif
 
             /* calculating when to expire */
             expire.tv_nsec = timeout % 1000000000L;
