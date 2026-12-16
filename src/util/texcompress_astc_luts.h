@@ -22,7 +22,11 @@
 
 #pragma once
 
+#ifndef __symbian__
 #include <mutex>
+#else
+#include "simple_mtx.h"
+#endif
 #include <unordered_map>
 #include <vector>
 
@@ -117,7 +121,11 @@ struct ASTCLutHolder
                 unsigned lut_height = 0;
         };
 
+#ifndef __symbian__
         std::mutex table_lock;
+#else
+        simple_mtx_t table_lock = SIMPLE_MTX_INITIALIZER;
+#endif
         std::unordered_map<unsigned, PartitionTable> tables;
 
         PartitionTable &get_partition_table(unsigned width, unsigned height);

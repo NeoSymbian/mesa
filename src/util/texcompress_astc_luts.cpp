@@ -349,7 +349,12 @@ ASTCLutHolder::PartitionTable::PartitionTable(unsigned block_width, unsigned blo
 
 ASTCLutHolder::PartitionTable &ASTCLutHolder::get_partition_table(unsigned width, unsigned height)
 {
+#ifndef __symbian__
 	std::lock_guard<std::mutex> holder{table_lock};
+#else
+	simple_mtx_lock(&table_lock);
+	struct Unlock { simple_mtx_t *m; ~Unlock() { simple_mtx_unlock(m); } } holder{&table_lock};
+#endif
 	auto itr = tables.find(width * 16 + height);
 	if (itr != tables.end())
 	{
