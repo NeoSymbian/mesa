@@ -1,0 +1,26 @@
+# NeoSymbian user side: ARMv8-A AArch32, softfp calls, P.I.P.S. libc (never an eabihf target).
+# The compilers are the browser's SDK wrappers (NeoSymbian/browser tools/symbian-sdk.sh): put
+# ~/.local/share/neosymbian-sdk/bin on PATH. See README.md here.
+[binaries]
+c = 'armv8-symbian-gcc'
+cpp = 'armv8-symbian-g++'
+ar = 'armv8-symbian-ar'
+strip = 'armv8-symbian-strip'
+pkg-config = 'pkg-config'
+
+[built-in options]
+# libc gaps of P.I.P.S. (compat/): extra headers and a forced prefix
+c_args = ['-isystem', '@DIRNAME@/compat', '-include', '@DIRNAME@/compat/neosymbian_compat.h']
+# static destructors through atexit(): no __cxa_atexit/__dso_handle in P.I.P.S.
+cpp_args = ['-isystem', '@DIRNAME@/compat', '-include', '@DIRNAME@/compat/neosymbian_compat.h', '-fno-use-cxa-atexit']
+
+[properties]
+# only our libdrm stub, never the build host's .pc files
+pkg_config_libdir = '@DIRNAME@/libdrm-stub/pkgconfig'
+needs_exe_wrapper = true
+
+[host_machine]
+system = 'symbian'
+cpu_family = 'arm'
+cpu = 'armv8-a'
+endian = 'little'

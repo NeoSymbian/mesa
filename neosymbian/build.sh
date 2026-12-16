@@ -1,0 +1,58 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# GL0: Mesa (freedreno + GLES2 + EGL surfaceless) as static libraries for the NeoSymbian user side, then the
+# egltest link. Usage: neosymbian/build.sh [BUILDDIR]   (needs meson >= 1.5, mako, pyyaml on PATH and the browser
+# SDK, NeoSymbian/browser tools/symbian-sdk.sh, at $NEOSYMBIAN_SDK or ~/.local/share/neosymbian-sdk)
+set -eu
+HERE=$(cd "$(dirname "$0")" && pwd)
+SRC=$(dirname "$HERE")
+B=${1:-$SRC/build/symbian}
+SDK=${NEOSYMBIAN_SDK:-$HOME/.local/share/neosymbian-sdk}
+export PATH="$SDK/bin:$PATH"
+# bison >= 3 (macOS ships 2.3: brew install bison, keg-only)
+[ -d /opt/homebrew/opt/bison/bin ] && PATH="/opt/homebrew/opt/bison/bin:$PATH"
+[ -f "$B/build.ninja" ] || meson setup "$B" "$SRC" --cross-file "$HERE/cross-armv8-symbian.txt" \
+	--buildtype=${BUILDTYPE:-release} --wrap-mode=nodownload -Db_ndebug=true -Ddefault_library=static \
+	-Dgallium-drivers=freedreno -Dfreedreno-kmds=msm -Dvulkan-drivers= -Dplatforms= \
+	-Degl=enabled -Degl-native-platform=surfaceless -Dgles1=disabled -Dgles2=enabled -Dopengl=true \
+	-Dglx=disabled -Dgbm=disabled -Dglvnd=disabled -Dllvm=disabled -Dshader-cache=disabled \
+	-Dvalgrind=disabled -Dlibunwind=disabled -Dzstd=disabled -Dexpat=disabled -Dxmlconfig=disabled \
+	-Dlmsensors=disabled -Dperfetto=false -Dbuild-tests=false -Dtools= -Dvideo-codecs= -Dgallium-va=disabled \
+	-Dmesa-clc=auto -Dzlib=disabled -Ddisplay-info=disabled -Dsplit-debug=disabled
+[ -n "${CONFIGURE_ONLY:-}" ] && exit 0
+# Symbian has no DSOs: what libgallium, libEGL and libGLESv2 would be linked from goes into one static archive,
+# $B/neosymbian/libneomesa.a (the .so links themselves are not built, nor are the host test tools)
+SOS="src/gallium/targets/dri/libgallium-$(cat "$SRC/VERSION").so src/egl/libEGL.so.1.0.0 src/mesa/glapi/es2api/libGLESv2.so.2.0.0"
+INPUTS=$(for so in $SOS; do ninja -C "$B" -t commands "$so" | tail -1 | tr ' ' '\n' | grep -E '^src/.*\.(o|a)$'; done | awk '!seen[$0]++')
+nice ninja -C "$B" -j "${JOBS:-10}" $INPUTS
+mkdir -p "$B/neosymbian"
+rm -f "$B/neosymbian/libneomesa.a"
+{
+	echo "CREATE $B/neosymbian/libneomesa.a"
+	for f in $INPUTS; do case "$f" in *.a) echo "ADDLIB $B/$f" ;; *) echo "ADDMOD $B/$f" ;; esac; done
+	echo SAVE; echo END
+} | armv8-symbian-ar -M
+armv8-symbian-ranlib "$B/neosymbian/libneomesa.a"
+# GL0 link test: egltest + the archive + the glue stubs, into an ELF (the real EXE link, into an E32 image, is
+# build's build_rust_exe.py)
+armv8-symbian-gcc -O2 -I"$SRC/include" -c "$HERE/test/egltest.c" -o "$B/neosymbian/egltest.o"
+armv8-symbian-gcc -O2 -I"$HERE/compat" -I"$HERE/libdrm-stub/include" -I"$SRC/include/drm-uapi" -c "$HERE/glue/glue_stub.c" -o "$B/neosymbian/glue_stub.o"
+# the C++ runtime a browser EXE links (NeoSymbian/browser std/cxxrt: cxxrt.cpp + libstdc++'s self-contained members
+# from the ARMv5TE multilib, as its build.rs does); operator delete from libsupc++ and new from glue_stub.c here
+# (build's start-up code on the device)
+BROWSER=${NEOSYMBIAN_BROWSER:-$SRC/../../browser}
+armv8-symbian-g++ -O2 -c "$BROWSER/std/cxxrt/src/cxxrt.cpp" -o "$B/neosymbian/cxxrt.o"
+GCC="${NEOSYMBIAN_SDK:-$HOME/.local/share/neosymbian-sdk}/arm-gnu/bin/arm-none-eabi-gcc"
+(cd "$B/neosymbian" && armv8-symbian-ar x "$("$GCC" -marm -march=armv5te+fp -mfloat-abi=softfp -print-file-name=libstdc++.a)" \
+	tree.o list.o hashtable_c++0x.o class_type_info.o si_class_type_info.o tinfo.o dyncast.o vmi_class_type_info.o \
+	del_op.o del_ops.o del_opv.o del_opvs.o)
+CXXRT="$B/neosymbian/cxxrt.o"
+for m in tree list hashtable_c++0x class_type_info si_class_type_info tinfo dyncast vmi_class_type_info \
+	del_op del_ops del_opv del_opvs; do CXXRT="$CXXRT $B/neosymbian/$m.o"; done
+armv8-symbian-g++ -o "$B/neosymbian/egltest.elf" "$B/neosymbian/egltest.o" -Wl,--gc-sections -Wl,-u,main \
+	-Wl,--start-group "$B/neosymbian/libneomesa.a" "$B/neosymbian/glue_stub.o" $CXXRT -Wl,--end-group \
+	-Wl,-Map,"$B/neosymbian/egltest.map"
+armv8-symbian-gcc -o "$B/neosymbian/egltest-alone.elf" "$B/neosymbian/egltest.o" -Wl,--gc-sections -Wl,-u,main \
+	-Wl,--unresolved-symbols=ignore-all
+armv8-symbian-size "$B/neosymbian/egltest-alone.elf" "$B/neosymbian/egltest.elf" 2>/dev/null || \
+	"${NEOSYMBIAN_SDK:-$HOME/.local/share/neosymbian-sdk}/arm-gnu/bin/arm-none-eabi-size" "$B/neosymbian/egltest-alone.elf" "$B/neosymbian/egltest.elf"

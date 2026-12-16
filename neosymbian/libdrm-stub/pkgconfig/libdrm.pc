@@ -1,0 +1,7 @@
+# libdrm for NeoSymbian: libdrm's own xf86drm.h, Mesa's drm-uapi headers, and drm_stub.c (linked by the EXE)
+prefix=${pcfiledir}/..
+Name: libdrm
+Description: NeoSymbian libdrm stub (GL0)
+Version: 2.4.133
+Cflags: -I${prefix}/include -I${prefix}/../../include/drm-uapi
+Libs:
