@@ -73,7 +73,7 @@ int u_thread_create(thrd_t *thrd, int (*routine)(void *), void *param)
    paramp->routine = routine;
    paramp->arg = param;
 
-#if defined(HAVE_PTHREAD) && !DETECT_OS_FUCHIA
+#if defined(HAVE_PTHREAD) && !DETECT_OS_FUCHIA && !DETECT_OS_SYMBIAN
    sigset_t saved_set, new_set;
 
    sigfillset(&new_set);
@@ -176,7 +176,7 @@ util_set_thread_affinity(thrd_t thread,
 int64_t
 util_thread_get_time_nano(thrd_t thread)
 {
-#if defined(HAVE_PTHREAD) && !defined(__APPLE__) && !defined(__HAIKU__) && !defined(__managarm__)
+#if defined(HAVE_PTHREAD) && !defined(__APPLE__) && !defined(__HAIKU__) && !defined(__managarm__) && !defined(__symbian__)
    struct timespec ts;
    clockid_t cid;
 
@@ -196,7 +196,7 @@ util_thread_get_time_nano(thrd_t thread)
 #endif
 }
 
-#if defined(HAVE_PTHREAD) && !defined(__APPLE__) && !defined(__HAIKU__)
+#if defined(HAVE_PTHREAD) && !defined(__APPLE__) && !defined(__HAIKU__) && !defined(__symbian__)
 
 void util_barrier_init(util_barrier *barrier, unsigned count)
 {
