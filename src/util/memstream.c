@@ -44,6 +44,13 @@ u_memstream_open(struct u_memstream *mem, char **bufp, size_t *sizep)
    mem->sizep = sizep;
 
    return err == 0;
+#elif defined(__symbian__)
+   mem->f = tmpfile();
+   *bufp = NULL;
+   *sizep = 0;
+   mem->bufp = bufp;
+   mem->sizep = sizep;
+   return mem->f != NULL;
 #elif defined(_WIN32)
    bool success = false;
 
@@ -76,7 +83,7 @@ u_memstream_open(struct u_memstream *mem, char **bufp, size_t *sizep)
 #endif
 }
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__symbian__)
 static void
 u_memstream_update_buffer(struct u_memstream *mem)
 {
@@ -93,14 +100,14 @@ u_memstream_update_buffer(struct u_memstream *mem)
    }
    *mem->sizep = size;
 }
-#endif /* _WIN32 */
+#endif
 
 void
 u_memstream_close(struct u_memstream *mem)
 {
    FILE *const f = mem->f;
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__symbian__)
    u_memstream_update_buffer(mem);
 #endif
 
@@ -114,7 +121,7 @@ u_memstream_close(struct u_memstream *mem)
 int
 u_memstream_flush(struct u_memstream *mem)
 {
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__symbian__)
    return fflush(mem->f);
 #else
    u_memstream_update_buffer(mem);

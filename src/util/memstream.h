@@ -46,7 +46,7 @@ extern "C" {
 struct u_memstream
 {
    FILE *f;
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__symbian__)
    char **bufp;
    size_t *sizep;
    char temp[PATH_MAX];
