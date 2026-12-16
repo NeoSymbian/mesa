@@ -62,6 +62,9 @@
 #  include <sys/system_properties.h>
 #elif DETECT_OS_LINUX || DETECT_OS_CYGWIN || DETECT_OS_SOLARIS || DETECT_OS_HURD || DETECT_OS_MANAGARM
 #  include <unistd.h>
+#elif DETECT_OS_SYMBIAN
+#  include <unistd.h>
+#  include "neosymbian_hooks.h"
 #elif DETECT_OS_OPENBSD || DETECT_OS_FREEBSD
 #  include <sys/resource.h>
 #  include <sys/sysctl.h>
@@ -415,6 +418,8 @@ os_get_total_physical_memory(uint64_t *size)
 #elif DETECT_OS_FUCHSIA
    *size = zx_system_get_physmem();
    return true;
+#elif DETECT_OS_SYMBIAN
+   return neosymbian_get_total_physical_memory(size);
 #else
 #error unexpected platform in os_misc.c
    return false;

@@ -51,7 +51,13 @@ extern "C" {
 #endif
 
 
-#if DETECT_OS_ANDROID && !defined(__LP64__)
+#if DETECT_OS_SYMBIAN
+#include "neosymbian_hooks.h"
+#  define os_mmap(addr, length, prot, flags, fd, offset) \
+             neosymbian_mmap(addr, length, prot, flags, fd, offset)
+#  define os_munmap(addr, length) \
+             neosymbian_munmap(addr, length)
+#elif DETECT_OS_ANDROID && !defined(__LP64__)
 /* 32-bit needs mmap64 for 64-bit offsets */
 #  define os_mmap(addr, length, prot, flags, fd, offset) \
              mmap64(addr, length, prot, flags, fd, offset)
