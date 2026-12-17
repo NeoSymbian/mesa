@@ -9,6 +9,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <e32debug.h>
 #include "neo_gpu.h"
 extern "C" {
@@ -130,6 +131,17 @@ extern "C" bool neosymbian_get_total_physical_memory(uint64_t* aSize)
 		return false;
 	*aSize = (uint64_t)(TUint)info().iTotalRamInBytes;
 	return true;
+	}
+
+// the shader cache's home without MESA_SHADER_CACHE_DIR (util/disk_cache_os.c): the process's private folder on C:,
+// where data caging lets only this process write
+extern "C" const char* neosymbian_cache_home(void)
+	{
+	static char path[24];
+	snprintf(path, sizeof(path), "C:/private/%08x", (unsigned)RProcess().SecureId().iId);
+	mkdir("C:/private", 0755);
+	mkdir(path, 0755);
+	return path;
 	}
 
 // Mesa's log with MESA_LOG=syslog (compat/syslog.h): one debug-log line per message, cut at 200 bytes (the debug
