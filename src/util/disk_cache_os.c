@@ -1262,9 +1262,11 @@ disk_cache_mmap_cache_index(void *mem_ctx, struct disk_cache *cache)
     * unlikely to ever match a real cache key).
     */
 #if DETECT_OS_SYMBIAN
-   cache->index_mmap = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-   if (cache->index_mmap == MAP_FAILED)
+   cache->index_mmap = malloc(size);
+   if (!cache->index_mmap)
       goto path_fail;
+   if (read(fd, cache->index_mmap, size) != (ssize_t)size)
+      memset(cache->index_mmap, 0, size);
    cache->index_reserve = cache->index_mmap;
    cache->index_reserve_size = size;
 #else
@@ -1299,7 +1301,18 @@ path_fail:
 void
 disk_cache_destroy_mmap(struct disk_cache *cache)
 {
+#if DETECT_OS_SYMBIAN
+   char *path = ralloc_asprintf(NULL, "%s/index", cache->path);
+   int fd = path ? open(path, O_WRONLY | O_CLOEXEC) : -1;
+   if (fd != -1) {
+      UNUSED ssize_t written = write(fd, cache->index_reserve, cache->index_reserve_size);
+      close(fd);
+   }
+   ralloc_free(path);
+   free(cache->index_reserve);
+#else
    munmap(cache->index_reserve, cache->index_reserve_size);
+#endif
 }
 
 void *
