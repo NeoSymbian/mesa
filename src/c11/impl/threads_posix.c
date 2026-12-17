@@ -252,7 +252,16 @@ thrd_create(thrd_t *thr, thrd_start_t func, void *arg)
     if (!pack) return thrd_nomem;
     pack->func = func;
     pack->arg = arg;
+#ifdef __symbian__
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, 1024 * 1024);
+    int r = pthread_create(thr, &attr, impl_thrd_routine, pack);
+    pthread_attr_destroy(&attr);
+    if (r != 0) {
+#else
     if (pthread_create(thr, NULL, impl_thrd_routine, pack) != 0) {
+#endif
         free(pack);
         return thrd_error;
     }
