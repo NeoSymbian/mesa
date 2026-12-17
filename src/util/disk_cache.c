@@ -88,7 +88,8 @@ disk_cache_init_queue(struct disk_cache *cache)
     * The queue will resize automatically when it's full, so adding new jobs
     * doesn't stall.
     */
-   return util_queue_init(&cache->cache_queue, "disk$", 32, 4,
+   return util_queue_init(&cache->cache_queue, "disk$", 32,
+                          DETECT_OS_SYMBIAN ? 1 : 4,
                           UTIL_QUEUE_INIT_RESIZE_IF_FULL |
                           UTIL_QUEUE_INIT_USE_MINIMUM_PRIORITY |
                           UTIL_QUEUE_INIT_SET_FULL_THREAD_AFFINITY, NULL);
