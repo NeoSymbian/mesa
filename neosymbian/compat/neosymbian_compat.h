@@ -83,4 +83,8 @@ static inline FILE *neosymbian_open_memstream(char **bufp, size_t *sizep)
 #ifndef alloca
 #define alloca __builtin_alloca
 #endif
+/* shortcut: no flock in P.I.P.S.; the shader cache's database (mesa_cache_db.c) locks with it. Each process keeps its
+ * cache in its own C:\private\<SID> (data caging), so one process writes it: the lock always succeeds. Use an
+ * RFile-based lock if two processes ever share a cache. */
+#define flock(fd, op) ((void)(fd), (void)(op), 0)
 #endif

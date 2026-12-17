@@ -191,6 +191,33 @@ static void test_gem(int fd)
    CHECK(drmIoctl(fd, DRM_IOCTL_GEM_CLOSE, &bad) == -1 && errno == ENOENT);
 }
 
+/* A buffer freed on one thread while another makes one: the LDD hands out the lowest free GEM handle at once, so the
+ * new buffer can get the closing one's handle before neodrm forgets that handle's chunk. The new buffer's map must be
+ * its own chunk, still open once the close is done. */
+static int race_fd;
+static uint32_t race_h;
+static uint64_t race_off;
+static void race_new_buffer(void)
+{
+   race_h = gem_new(race_fd, 4096, MSM_BO_WC);
+   race_off = gem_info(race_fd, race_h, MSM_INFO_GET_OFFSET);
+}
+
+static void test_gem_close_race(int fd)
+{
+   uint32_t h = gem_new(fd, 8192, MSM_BO_WC);
+   gem_info(fd, h, MSM_INFO_GET_OFFSET);
+   race_fd = fd;
+   mock.during_gem_close = race_new_buffer;
+   gem_close(fd, h);
+   CHECK(race_h == h); /* the handle was reused */
+   void *p = neosymbian_mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, (off_t)race_off);
+   CHECK(p != MAP_FAILED && p == mock.bo[race_h - 1].mem);
+   CHECK(mock_open_handles() == 1);
+   gem_close(fd, race_h);
+   CHECK(mock_live_bos() == 0 && mock_open_handles() == 0);
+}
+
 static int submit(int fd, struct drm_msm_gem_submit *req)
 {
    return drmCommandWriteRead(fd, DRM_MSM_GEM_SUBMIT, req, sizeof(*req));
@@ -386,6 +413,7 @@ int main(void)
    CHECK(fd >= 0);
    test_params(fd);
    test_gem(fd);
+   test_gem_close_race(fd);
    test_submit(fd);
    test_syncobj(fd);
    test_prime(fd);
