@@ -1,14 +1,25 @@
 // SPDX-License-Identifier: Apache-2.0
-// NEOGL.EXE's start (docs hardware/gpu-mesa.md, GL1): runs neogl.c's test and prints to the debug log. The exit
-// reason is the number of failed checks. Linked by build's build_rust_exe.py from libneogl.a (build.sh), with
-// libs=libc,libpthread,libm (neosymbian/exes.txt).
+// NEOGL.EXE's and NEOGLES.EXE's start (docs hardware/gpu-mesa.md, GL1, GL2): runs neogl.c's test, or neogles.c's
+// cases when built with -DNEOGLES, and prints to the debug log. The exit reason is the number of failures. Linked by
+// build's build_rust_exe.py from libneogl.a / libneogles.a (build.sh), with the libs of neosymbian/exes.txt.
 #include <e32std.h>
 #include <e32base.h>
 #include <e32debug.h>
 #include <stdlib.h>
+#include <string.h>
+
+#ifdef NEOGLES
+#define NAME "neogles"
+#define RUN neogles_run
+#define LOG_LEVEL "warning" // the cases time shader compiles: no per-shader debug lines
+#else
+#define NAME "neogl"
+#define RUN neogl_run
+#define LOG_LEVEL "debug"
+#endif
 
 extern "C" {
-int neogl_run(void);
+int RUN(const char* aArgs);
 
 void neogl_log(const char* aLine) { RDebug::Printf("%s", aLine); }
 
@@ -26,7 +37,7 @@ const char* gzerror(gzFile, int* aErr) { if (aErr) *aErr = -1; return "no zlib";
 // the browser's cxxrt reports fatal C++ runtime errors here (its Rust side in a browser EXE)
 void cxxrt_fatal(const char* aWhat, const char* aDetail)
 	{
-	RDebug::Printf("neogl: cxxrt fatal: %.100s %.100s", aWhat, aDetail ? aDetail : "");
+	RDebug::Printf(NAME ": cxxrt fatal: %.100s %.100s", aWhat, aDetail ? aDetail : "");
 	abort();
 	}
 }
@@ -36,25 +47,28 @@ TInt E32Main()
 	// P.I.P.S. pushes onto the cleanup stack, so it needs one and a TRAP around it (E32USER-CBase 66 without the TRAP),
 	// as a C program's crt0 gives main
 	CTrapCleanup* cleanup = CTrapCleanup::New();
-	RDebug::Printf("neogl: start");
+	RDebug::Printf(NAME ": start");
 	// Mesa's messages (EGL, the loader, freedreno) to the debug log too; the caller's environment wins
 	setenv("MESA_LOG", "syslog", 0);
 	setenv("EGL_LOG_LEVEL", "debug", 0);
-	setenv("MESA_LOG_LEVEL", "debug", 0);
-	// "neogl fake" (QEMU virt): neodrm reports an A615 for the stub GPU, so the whole CPU side runs (no real pixels)
-	TBuf<16> arg;
+	setenv("MESA_LOG_LEVEL", LOG_LEVEL, 0);
+	// "fake" (QEMU virt): neodrm reports an A615 for the stub GPU, so the whole CPU side runs (no real pixels)
+	TBuf<64> arg;
 	if (User::CommandLineLength() <= arg.MaxLength())
 		User::CommandLine(arg);
-	if (arg == _L("fake"))
+	TBuf8<64> args;
+	args.Copy(arg);
+	const char* argz = (const char*)args.PtrZ();
+	if (strstr(argz, "fake"))
 		setenv("NEODRM_FAKE_A615", "1", 1);
 	TInt failures = 0;
-	TRAPD(leave, failures = neogl_run());
+	TRAPD(leave, failures = RUN(argz));
 	if (leave != KErrNone)
 		{
-		RDebug::Printf("neogl: left with %d", leave);
+		RDebug::Printf(NAME ": left with %d", leave);
 		failures++;
 		}
-	RDebug::Printf("neogl: %s (%d failed)", failures ? "FAIL" : "PASS", failures);
+	RDebug::Printf(NAME ": %s (%d failed)", failures ? "FAIL" : "PASS", failures);
 	delete cleanup;
 	return failures;
 	}

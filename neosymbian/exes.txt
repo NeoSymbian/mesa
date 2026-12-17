@@ -1,3 +1,5 @@
 # The EXEs NeoSymbian/build builds from this fork (copy to build/rust/ with build.sh's BUILDDIR/neosymbian/libneogl.a).
 # NEOGL.EXE (GL1, docs hardware/gpu-mesa.md): a GLES triangle on freedreno, read back and checked; UID block 0xE000Axxx.
-NEOGL.EXE      0xE000A001  libneogl.a         stack=0x100000 heap=0x4000000 libs=libc,libpthread,libm
+NEOGL.EXE      0xE000A001  libneogl.a         stack=0x100000 heap=0x4000000 libs=libc,libpthread,libm,libzcore
+# NEOGLES.EXE (GL2): the GLES 3 functional subset and WebRender's shader compile cost; its shader cache is C:\private\e000a003
+NEOGLES.EXE    0xE000A003  libneogles.a       stack=0x100000 heap=0x4000000 libs=libc,libpthread,libm,libzcore
