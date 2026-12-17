@@ -17,6 +17,8 @@ int neosymbian_munmap(void *addr, size_t length);
 bool neosymbian_get_total_physical_memory(uint64_t *size);
 /* the shader cache's home (util/disk_cache_os.c) without MESA_SHADER_CACHE_DIR: C:/private/<SID>, created if missing */
 const char *neosymbian_cache_home(void);
+/* u_thread_setname (util/u_thread.c): the thread's Symbian name (User::RenameThread), so a panic names the queue */
+void neosymbian_thread_setname(const char *name);
 #ifdef __cplusplus
 }
 #endif

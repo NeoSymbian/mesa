@@ -144,6 +144,15 @@ extern "C" const char* neosymbian_cache_home(void)
 	return path;
 	}
 
+// Mesa's queue threads by name ("ir3q0", "gdrv0", "disk$0"), not the P.I.P.S. default, so a panic names the thread;
+// shortcut: a name another thread of the process already has keeps the default (RenameThread fails), fine for logs
+extern "C" void neosymbian_thread_setname(const char* aName)
+	{
+	TBuf<KMaxKernelName> name;
+	name.Copy(TPtrC8((const TUint8*)aName, Min((TInt)strlen(aName), 32)));
+	User::RenameThread(name);
+	}
+
 // Mesa's log with MESA_LOG=syslog (compat/syslog.h): one debug-log line per message, cut at 200 bytes (the debug
 // monitor faults on lines over 256)
 extern "C" void syslog(int /*aPriority*/, const char* aFmt, ...)

@@ -19,6 +19,8 @@ struct mock {
    struct mock_handle handle[MOCK_N];
    bool queue[MOCK_N];
    /* what the last ops saw */
+   /* runs inside GEM_CLOSE once the handle is free: another thread's work in that window */
+   void (*during_gem_close)(void);
    int last_fn;
    int64_t last_timeout;
    struct neo_gpu_submit submit;

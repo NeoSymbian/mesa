@@ -1361,9 +1361,13 @@ int neogles_run(const char *args)
           min, sum / nok, max, sum, cache ? "on" : "off");
    glDeleteBuffers(1, &quad_vbo);
    quad_vbo = 0;
+   say("NEOGLES end: release the context"); /* each teardown step, so a hang or a thread's panic shows where */
    eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+   say("NEOGLES end: destroy the context");
    eglDestroyContext(dpy, ctx);
+   say("NEOGLES end: terminate EGL");
    eglTerminate(dpy); /* the shader cache's writes are flushed here */
+   say("NEOGLES end: done");
    if (cache) {
       cache_files = 0, cache_bytes = 0;
       list_tree(dir, 1);

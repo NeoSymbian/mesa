@@ -344,15 +344,17 @@ static int gem_info(struct drm_msm_gem_info *a)
    return r;
 }
 
+/* the handle's chunk is forgotten before the LDD frees the handle: the LDD reuses it at once, and another thread's new
+ * buffer with it must not get this buffer's chunk (closed below) from GEM_INFO */
 static int gem_close(uint32_t handle)
 {
-   int r = ctl_val(NEO_GPU_GEM_CLOSE, handle);
    pthread_mutex_lock(&lock);
    int64_t *c = map_get(&gem_chunks, handle);
    int32_t chunk = c ? (int32_t)*c : 0;
    if (c)
       map_del(&gem_chunks, handle);
    pthread_mutex_unlock(&lock);
+   int r = ctl_val(NEO_GPU_GEM_CLOSE, handle);
    if (chunk)
       T->close_handle(chunk);
    return r;
