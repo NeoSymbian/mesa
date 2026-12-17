@@ -82,8 +82,9 @@ static void check_pixels(const unsigned *px)
    check(wrong == 0 && red >= 2016 && red <= 2016 + N, "every pixel as drawn");
 }
 
-int neogl_run(void)
+int neogl_run(const char *args)
 {
+   (void)args;
    failures = 0;
    say("neogl: EGL display");
    EGLDisplay dpy = eglGetPlatformDisplay(EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, NULL);

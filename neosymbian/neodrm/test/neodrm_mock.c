@@ -143,6 +143,10 @@ static int control(int fn, void *a1)
          return -ENOENT;
       free(b->mem);
       memset(b, 0, sizeof(*b));
+      void (*during)(void) = mock.during_gem_close;
+      mock.during_gem_close = NULL;
+      if (during)
+         during();
       return 0;
    }
    case NEO_GPU_GEM_CPU_PREP:

@@ -38,6 +38,7 @@
 #include <inttypes.h>
 
 #include "util/compress.h"
+#include "util/detect_os.h"
 #include "util/crc32.h"
 #include "util/u_debug.h"
 #include "util/rand_xor.h"
@@ -87,7 +88,8 @@ disk_cache_init_queue(struct disk_cache *cache)
     * The queue will resize automatically when it's full, so adding new jobs
     * doesn't stall.
     */
-   return util_queue_init(&cache->cache_queue, "disk$", 32, 4,
+   return util_queue_init(&cache->cache_queue, "disk$", 32,
+                          DETECT_OS_SYMBIAN ? 1 : 4,
                           UTIL_QUEUE_INIT_RESIZE_IF_FULL |
                           UTIL_QUEUE_INIT_USE_MINIMUM_PRIORITY |
                           UTIL_QUEUE_INIT_SET_FULL_THREAD_AFFINITY, NULL);
@@ -227,7 +229,7 @@ disk_cache_create(const char *gpu_name, const char *driver_id,
 
    if (debug_get_bool_option("MESA_DISK_CACHE_SINGLE_FILE", false)) {
       cache_type = DISK_CACHE_SINGLE_FILE;
-   } else if (debug_get_bool_option("MESA_DISK_CACHE_DATABASE", false)) {
+   } else if (DETECT_OS_SYMBIAN || debug_get_bool_option("MESA_DISK_CACHE_DATABASE", false)) {
       cache_type = DISK_CACHE_DATABASE;
       /* Since switching the default cache to <mesa_shader_cache_db>, remove the
        * old cache folder if it hasn't been modified for more than 7 days.

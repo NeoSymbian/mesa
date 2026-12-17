@@ -6,6 +6,9 @@
  */
 
 #include "util/u_thread.h"
+#if DETECT_OS_SYMBIAN
+#include "neosymbian_hooks.h"
+#endif
 #include "util/perf/u_perfetto.h"
 
 #include "macros.h"
@@ -114,6 +117,8 @@ void u_thread_setname( const char *name )
    pthread_setname_np(name);
 #elif DETECT_OS_HAIKU
    rename_thread(find_thread(NULL), name);
+#elif DETECT_OS_SYMBIAN
+   neosymbian_thread_setname(name);
 #else
 #warning Not sure how to call pthread_setname_np
 #endif

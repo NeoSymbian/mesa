@@ -4,6 +4,10 @@
  */
 
 #include "nir_serialize.h"
+#include "util/detect_os.h"
+#if DETECT_OS_SYMBIAN
+#include "git_sha1.h"
+#endif
 
 #include "ir3_compiler.h"
 #include "ir3_nir.h"
@@ -34,7 +38,22 @@ ir3_disk_cache_init(struct ir3_compiler *compiler)
    if (ir3_shader_debug & IR3_DBG_NOCACHE)
       return;
 
-#ifndef HAVE_DL_ITERATE_PHDR
+#if DETECT_OS_SYMBIAN
+   const char *renderer = fd_dev_name(compiler->dev_id);
+   static const char id[] = PACKAGE_VERSION MESA_GIT_SHA1;
+   blake3_hasher ctx;
+   uint8_t blake3[BLAKE3_KEY_LEN];
+   _mesa_blake3_init(&ctx);
+   _mesa_blake3_update(&ctx, id, sizeof(id));
+   _mesa_blake3_update(&ctx, &compiler->options.uche_trap_base,
+                     sizeof(compiler->options.uche_trap_base));
+   _mesa_blake3_final(&ctx, blake3);
+
+   char timestamp[BLAKE3_HEX_LEN];
+   _mesa_blake3_format(timestamp, blake3);
+
+   compiler->disk_cache = disk_cache_create(renderer, timestamp, ir3_shader_debug_hash_key());
+#elif !defined(HAVE_DL_ITERATE_PHDR)
    return;
 #else
    const char *renderer = fd_dev_name(compiler->dev_id);

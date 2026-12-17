@@ -1,0 +1,7 @@
+# zlib for NeoSymbian: the SDK's P.I.P.S. zlib.h (1.2.3, on the include path already); on the device the calls go to
+# libzcore.dll's *_r exports (build.sh renames them, the EXE links libs=...,libzcore)
+Name: zlib
+Description: P.I.P.S. zlib (libzcore)
+Version: 1.2.3
+Cflags:
+Libs:

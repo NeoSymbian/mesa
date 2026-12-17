@@ -141,6 +141,7 @@ libfreedreno_ir3 = static_library(
     ir3_nir_triop_bitwise_c,
     ir3_parser[0], ir3_parser[1],
     ir3_lexer,
+    host_machine.system() == 'symbian' ? sha1_h : [],
   ],
   include_directories : [inc_freedreno, inc_include, inc_src],
   c_args : [no_override_init_args, soong_compat_c_args],
