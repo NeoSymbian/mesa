@@ -42,6 +42,19 @@ void cxxrt_fatal(const char* aWhat, const char* aDetail)
 	}
 }
 
+// A run that hangs (a Mesa thread that died while the main thread waits for it) would keep the shell waiting, so the
+// next run never starts: after KHangSecs without an end the watchdog says so and ends the process. Not a P.I.P.S.
+// thread, so it works whatever state P.I.P.S. is in.
+const TInt KHangSecs = 300;
+
+static TInt Watchdog(TAny*)
+	{
+	User::After(KHangSecs * 1000000);
+	RDebug::Printf(NAME ": HANG, no end after %d s (the last lines show where); ending the process", KHangSecs);
+	RProcess().Kill(KErrTimedOut);
+	return KErrNone;
+	}
+
 TInt E32Main()
 	{
 	// P.I.P.S. pushes onto the cleanup stack, so it needs one and a TRAP around it (E32USER-CBase 66 without the TRAP),
@@ -61,8 +74,17 @@ TInt E32Main()
 	const char* argz = (const char*)args.PtrZ();
 	if (strstr(argz, "fake"))
 		setenv("NEODRM_FAKE_A615", "1", 1);
+	RThread watchdog;
+	TBool watched = watchdog.Create(_L("watchdog"), Watchdog, 0x2000, NULL, NULL) == KErrNone;
+	if (watched)
+		watchdog.Resume();
 	TInt failures = 0;
 	TRAPD(leave, failures = RUN(argz));
+	if (watched)
+		{
+		watchdog.Kill(KErrNone);
+		watchdog.Close();
+		}
 	if (leave != KErrNone)
 		{
 		RDebug::Printf(NAME ": left with %d", leave);
