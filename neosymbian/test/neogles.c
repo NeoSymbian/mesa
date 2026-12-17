@@ -378,6 +378,7 @@ static int sample_format(GLenum internal, GLenum format, GLenum type, const void
    struct target t;
    REQUIRE(e == GL_NO_ERROR, "glTexImage2D 0x%x", e);
    REQUIRE(target_new(&t, 2, 2), "RGBA8 target incomplete");
+   glBindTexture(GL_TEXTURE_2D, tex); /* target_new bound the target's texture to unit 0 */
    glUseProgram(prog);
    glUniform1i(glGetUniformLocation(prog, "tex"), 0);
    draw_quad();
@@ -886,6 +887,8 @@ static int case_transform_feedback(void)
    glBufferData(GL_TRANSFORM_FEEDBACK_BUFFER, sizeof(kIn), NULL, GL_STREAM_READ);
    glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, b[1]);
    glGenQueries(1, &q);
+   struct target t; /* the surfaceless default framebuffer is incomplete: a draw there is INVALID_FRAMEBUFFER_OPERATION */
+   REQUIRE(target_new(&t, 1, 1), "target incomplete");
    glUseProgram(prog);
    glEnable(GL_RASTERIZER_DISCARD);
    glBeginQuery(GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN, q);
@@ -895,6 +898,7 @@ static int case_transform_feedback(void)
    glEndQuery(GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN);
    glDisable(GL_RASTERIZER_DISCARD);
    glDisableVertexAttribArray(0);
+   GLenum draw_error = glGetError();
    GLuint written = 0;
    glGetQueryObjectuiv(q, GL_QUERY_RESULT, &written);
    const GLfloat *m = glMapBufferRange(GL_TRANSFORM_FEEDBACK_BUFFER, 0, sizeof(kIn), GL_MAP_READ_BIT);
@@ -911,6 +915,8 @@ static int case_transform_feedback(void)
    glDeleteQueries(1, &q);
    glDeleteTransformFeedbacks(1, &tf);
    glDeleteBuffers(2, b);
+   target_free(&t);
+   REQUIRE(draw_error == GL_NO_ERROR, "the feedback draw: GL error 0x%x", draw_error);
    REQUIRE(written == 4, "PRIMITIVES_WRITTEN %u", written);
    REQUIRE(m, "map the feedback buffer");
    REQUIRE(bad < 0, "value %d = %g, want %g", bad, got, kIn[bad] * 2 + bad / 4);
@@ -1268,8 +1274,9 @@ static void run(const char *name, int (*fn)(void))
    why[0] = 0;
    int ok = fn();
    GLenum e = glGetError();
-   if (ok && e != GL_NO_ERROR) {
-      snprintf(why, sizeof(why), "GL error 0x%x", e);
+   if (e != GL_NO_ERROR) {
+      size_t n = strlen(why);
+      snprintf(why + n, sizeof(why) - n, "%sGL error 0x%x", n ? ", " : "", e);
       ok = 0;
    }
    say("NEOGLES %s: %s%s%s", name, ok ? "ok" : "FAIL", why[0] ? " " : "", why);
