@@ -14,7 +14,6 @@ struct mock {
    int channel_open, opens;
    bool auto_retire, fail_open;
    uint32_t next_fence, retired, next_queue;
-   int64_t now;
    struct mock_bo bo[MOCK_N];
    struct mock_syncobj syncobj[MOCK_N];
    struct mock_handle handle[MOCK_N];

@@ -98,7 +98,7 @@ commit. "compat" in the table means this folder, added in the commit that adds t
 
 | File | What |
 |---|---|
-| `neodrm/neodrm.h` | The transport interface (`open`, `close`, `control` = DoControl, `request` = DoRequest waited for, `map` a chunk handle, `close_handle`, `now_ns`) and the `neosymbian_*` libc entry points |
+| `neodrm/neodrm.h` | The transport interface (`open`, `close`, `control` = DoControl, `request` = DoRequest waited for, `map` a chunk handle, `close_handle`) and the `neosymbian_*` libc entry points |
 | `neodrm/neodrm_uapi.h` | uAPI v1 in C, a mirror of `neo_gpu.h` (checked against it, size by size, when `neodrm_euser.cpp` compiles) |
 | `neodrm/neodrm.c` | `drmIoctl`, `drmCommand*`, `drmGetVersion` (msm 1.12), `drmGetCap`, `drmGetDevice(s)2`, `drmPrime*`, `drmSyncobj*`; the DRM fds; `neosymbian_mmap/munmap` (the `os_mmap` hook) |
 | `neodrm/neodrm_euser.cpp` | The device transport over `RBusLogicalChannel` ("NeoGpu"), plus `neosymbian_get_total_physical_memory` (`UserHal::MemoryInfo`). Device only |
@@ -123,11 +123,12 @@ fd on to P.I.P.S. Why not a loader open hook: `loader_open_device` is only the s
 - **Sync files** are fds standing for up to 8 sync objects (a snapshot through SYNCOBJ_EXPORT + IMPORT). A submit's
   FENCE_FD_OUT is a new out sync object, its FENCE_FD_IN the file's objects as in sync objects. `poll` waits through
   `request` (NOTIFY_SYNCOBJ). A merge past 8 waits for the older file on the CPU.
-- **Timeouts:** msm and DRM pass absolute CLOCK_MONOTONIC times; neodrm turns them into the kernel clock's
-  (`now_ns`).
-- **MSM_BO_CACHED_COHERENT is refused**, so freedreno allocates write-combined buffers only. uAPI v1 treats it as
-  CACHED with maintenance at CPU_PREP/FINI, but freedreno never calls CPU_FINI and writes command buffers with no
-  maintenance.
+- **Timeouts:** msm and DRM pass absolute CLOCK_MONOTONIC times; uAPI v1 takes the time left in ns (0 = poll,
+  `INT64_MAX` = forever), so neodrm subtracts the current CLOCK_MONOTONIC time.
+- **Submit flags:** the LDD ignores msm's flag bits except SYNCOBJ_IN/OUT, so neodrm sets those whenever it passes
+  sync objects (its own FENCE_FD_IN/OUT ones included).
+- **MSM_BO_CACHED_COHERENT is refused** (the LDD answers KErrNotSupported too), so freedreno's probe fails and it
+  allocates write-combined buffers only; v1 makes every buffer WC.
 
 **Not in uAPI v1, so neodrm refuses or works around them:** opaque sync-object fds (`drmSyncobjHandleToFD` without
 EXPORT_SYNC_FILE; Vulkan interop), importing a fence into an existing sync object (sync-file import and TRANSFER wait

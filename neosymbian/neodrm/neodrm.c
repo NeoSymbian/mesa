@@ -214,7 +214,7 @@ static void map_del(struct map *m, uint64_t key)
    }
 }
 
-/* ---- time: msm and DRM give absolute CLOCK_MONOTONIC times, the uAPI wants the kernel's clock ---- */
+/* ---- time: msm and DRM give absolute CLOCK_MONOTONIC times, the uAPI wants the time left (relative ns) ---- */
 
 static int64_t deadline(int64_t abs_mono_ns)
 {
@@ -223,9 +223,7 @@ static int64_t deadline(int64_t abs_mono_ns)
    struct timespec t;
    clock_gettime(CLOCK_MONOTONIC, &t);
    int64_t now = (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
-   int64_t rel = abs_mono_ns > now ? abs_mono_ns - now : 0;
-   int64_t k = T->now_ns();
-   return rel > INT64_MAX - k ? INT64_MAX : k + rel;
+   return abs_mono_ns > now ? abs_mono_ns - now : 0;
 }
 
 static int64_t deadline_ts(const struct drm_msm_timespec *ts)
@@ -233,11 +231,7 @@ static int64_t deadline_ts(const struct drm_msm_timespec *ts)
    return deadline(ts->tv_sec * 1000000000 + ts->tv_nsec);
 }
 
-static int64_t deadline_rel_ms(int ms)
-{
-   int64_t k = T->now_ns();
-   return ms < 0 ? INT64_MAX : k + (int64_t)ms * 1000000;
-}
+static int64_t deadline_rel_ms(int ms) { return ms < 0 ? INT64_MAX : (int64_t)ms * 1000000; }
 
 /* ---- sync objects ---- */
 
@@ -408,7 +402,9 @@ static int submit(struct drm_msm_gem_submit *s)
       for (unsigned i = 0; i < uout; i++)
          memcpy(&outs[nout++], (const char *)(uintptr_t)s->out_syncobjs + i * stride, sizeof(*refs));
       struct neo_gpu_submit k = {
-         .flags = s->flags & ~(MSM_SUBMIT_FD_FLAGS | MSM_SUBMIT_SYNCOBJ_FLAGS),
+         /* the LDD takes sync objects only under their flag bits (MSM_SUBMIT_SYNCOBJ_IN/OUT values) */
+         .flags = (s->flags & ~(MSM_SUBMIT_FD_FLAGS | MSM_SUBMIT_SYNCOBJ_FLAGS)) |
+                  (nin ? MSM_SUBMIT_SYNCOBJ_IN : 0) | (nout ? MSM_SUBMIT_SYNCOBJ_OUT : 0),
          .nr_bos = s->nr_bos, .nr_cmds = s->nr_cmds, .bos = s->bos, .cmds = (uintptr_t)cmds,
          .fence_fd = -1, .queue_id = s->queueid,
          .in_syncobjs = nin ? (uintptr_t)refs : 0, .out_syncobjs = nout ? (uintptr_t)outs : 0,

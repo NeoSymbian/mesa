@@ -40,7 +40,9 @@ enum neo_gpu_request { NEO_GPU_NOTIFY_FENCE = 1, NEO_GPU_NOTIFY_SYNCOBJ = 2 };
 #define NEO_GPU_WAIT_FOR_SUBMIT 0x2u
 #define NEO_GPU_WAIT_AVAILABLE 0x4u
 
-/* Timeouts are absolute, on the kernel's clock (neodrm_transport.now_ns). */
+/* Timeouts are relative ns (0 = poll; INT64_MAX = forever). SUBMIT honours only SYNCOBJ_IN/OUT of msm's flags. */
+#define NEO_GPU_SUBMIT_SYNCOBJ_IN 0x08000000u
+#define NEO_GPU_SUBMIT_SYNCOBJ_OUT 0x04000000u
 struct neo_gpu_param { uint32_t pipe, param; uint64_t value; uint32_t len, pad; };
 struct neo_gpu_gem_new { uint64_t size; uint32_t flags, handle; };
 struct neo_gpu_gem_info { uint32_t handle, info; uint64_t value; uint32_t len, pad; };

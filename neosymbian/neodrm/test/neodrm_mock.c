@@ -13,7 +13,6 @@ void mock_reset(void)
       free(mock.bo[i].mem);
    memset(&mock, 0, sizeof(mock));
    mock.auto_retire = true;
-   mock.now = 1000000000000LL;
 }
 
 void mock_retire(void) { mock.retired = mock.next_fence; }
@@ -96,7 +95,7 @@ static int control(int fn, void *a1)
                                      0x100000000ULL, 0xfff00000ULL};
       if (p->pipe != 0x10 || p->param == 0 || p->param >= sizeof(val) / sizeof(val[0]))
          return -EINVAL;
-      p->value = p->param == 5 ? (uint64_t)mock.now : val[p->param];
+      p->value = p->param == 5 ? 1000000000000ULL : val[p->param];
       return 0;
    }
    case NEO_GPU_SET_PARAM:
@@ -189,6 +188,11 @@ static int control(int fn, void *a1)
    }
    case NEO_GPU_SUBMIT: {
       struct neo_gpu_submit *s = a1;
+      /* as the LDD: sync objects only under their flag bits */
+      if (!(s->flags & NEO_GPU_SUBMIT_SYNCOBJ_IN))
+         s->nr_in_syncobjs = 0;
+      if (!(s->flags & NEO_GPU_SUBMIT_SYNCOBJ_OUT))
+         s->nr_out_syncobjs = 0;
       const struct neo_gpu_submit_bo *bos = (const void *)(uintptr_t)s->bos;
       const struct neo_gpu_submit_cmd *cmds = (const void *)(uintptr_t)s->cmds;
       if (s->nr_bos > 8 || s->nr_cmds > 8 || s->nr_in_syncobjs > 8 || s->nr_out_syncobjs > 8 ||
@@ -308,7 +312,6 @@ static void close_handle(int32_t h)
       mock.handle[h - 0x100].used = false;
 }
 
-static int64_t now_ns(void) { return mock.now; }
 
-static const struct neodrm_transport mock_transport = {open_, close_, control, request, map, close_handle, now_ns};
+static const struct neodrm_transport mock_transport = {open_, close_, control, request, map, close_handle};
 const struct neodrm_transport *neodrm_transport_default(void) { return &mock_transport; }

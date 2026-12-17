@@ -35,6 +35,8 @@ static_assert(NEO_GPU_VERSION == KNeoGpuVersion, "version");
 static_assert(int(NEO_GPU_GET_PARAM) == int(ENeoGpuGetParam) && int(NEO_GPU_SUBMIT) == int(ENeoGpuSubmit) &&
               int(NEO_GPU_SYNCOBJ_IMPORT) == int(ENeoGpuSyncobjImport), "controls");
 static_assert(int(NEO_GPU_NOTIFY_SYNCOBJ) == int(ENeoGpuNotifySyncobj), "requests");
+static_assert(NEO_GPU_SUBMIT_SYNCOBJ_IN == KNeoGpuSubmitSyncobjIn && NEO_GPU_SUBMIT_SYNCOBJ_OUT == KNeoGpuSubmitSyncobjOut,
+              "submit flags");
 
 class RNeoGpu : public RBusLogicalChannel
 	{
@@ -112,26 +114,7 @@ static void CloseHandle(int32_t aHandle)
 	h.Close();
 	}
 
-// The uAPI's timeouts are on the kernel's fast counter, in ns; the user side reads only its low 32 bits.
-// shortcut: wraps are counted here, so a gap of more than one wrap between calls (2^32 ticks: 223 s at 19.2 MHz) loses
-// time and timeouts end early; drop this when the uAPI takes relative timeouts (or a 64-bit "now").
-static uint64_t gTicks; // high 32 bits: wraps seen; low: the last reading
-
-static int64_t NowNs()
-	{
-	static TInt hz;
-	if (!hz && UserSvr::HalFunction(EHalGroupKernel, EKernelHalFastCounterFrequency, &hz, NULL) != KErrNone)
-		hz = 1000000;
-	uint64_t old = __atomic_load_n(&gTicks, __ATOMIC_ACQUIRE), ticks;
-	do
-		{
-		TUint32 c = User::FastCounter();
-		ticks = ((old >> 32) + (c < (TUint32)old ? 1 : 0)) << 32 | c;
-		} while (!__atomic_compare_exchange_n(&gTicks, &old, ticks, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE));
-	return (int64_t)(ticks / hz * 1000000000 + ticks % hz * 1000000000 / hz);
-	}
-
-static const neodrm_transport KTransport = {Open, Close, Control, Request, Map, CloseHandle, NowNs};
+static const neodrm_transport KTransport = {Open, Close, Control, Request, Map, CloseHandle};
 
 extern "C" const neodrm_transport* neodrm_transport_default(void) { return &KTransport; }
 

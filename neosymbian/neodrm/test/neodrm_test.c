@@ -173,13 +173,13 @@ static void test_gem(int fd)
    CHECK(neosymbian_mmap(NULL, 16384, PROT_READ, MAP_SHARED, fd, (off_t)off) == MAP_FAILED); /* past the end */
    CHECK(neosymbian_munmap(p, 8192) == 0);
 
-   /* CPU_PREP: msm's absolute CLOCK_MONOTONIC time becomes the kernel clock's */
+   /* CPU_PREP: msm's absolute CLOCK_MONOTONIC time becomes the time left */
    int64_t t = mono_ns() + 1000000000;
    struct drm_msm_gem_cpu_prep prep = {.handle = h, .op = MSM_PREP_READ};
    prep.timeout.tv_sec = t / 1000000000;
    prep.timeout.tv_nsec = t % 1000000000;
    CHECK(drmCommandWrite(fd, DRM_MSM_GEM_CPU_PREP, &prep, sizeof(prep)) == 0);
-   CHECK(mock.last_fn == NEO_GPU_GEM_CPU_PREP && near(mock.last_timeout, mock.now + 1000000000));
+   CHECK(mock.last_fn == NEO_GPU_GEM_CPU_PREP && near(mock.last_timeout, 1000000000));
    struct drm_msm_gem_cpu_fini fini = {.handle = h};
    CHECK(drmCommandWrite(fd, DRM_MSM_GEM_CPU_FINI, &fini, sizeof(fini)) == 0);
    struct drm_msm_gem_madvise madv = {.handle = h, .madv = MSM_MADV_WILLNEED};
@@ -214,7 +214,7 @@ static void test_submit(int fd)
    };
    CHECK(submit(fd, &req) == 0);
    CHECK(req.fence == 1 && req.fence_fd >= 0);
-   CHECK(mock.submit.flags == MSM_PIPE_3D0 && mock.submit.queue_id == q && mock.submit.fence_fd == -1);
+   CHECK(mock.submit.flags == (MSM_PIPE_3D0 | MSM_SUBMIT_SYNCOBJ_OUT) && mock.submit.queue_id == q && mock.submit.fence_fd == -1);
    CHECK(mock.submit.nr_bos == 2 && mock.bos[1].handle == tex && mock.bos[1].flags == bos[1].flags);
    CHECK(mock.submit.nr_cmds == 2 && mock.cmds[1].type == MSM_SUBMIT_CMD_BUF && mock.cmds[1].submit_offset == 512 &&
          mock.cmds[1].size == 128 && mock.cmds[1].nr_relocs == 0);
@@ -240,7 +240,7 @@ static void test_submit(int fd)
    CHECK(mock.submit.nr_in_syncobjs == 2 && mock.in[1].handle == so_in);
    CHECK(mock.submit.nr_out_syncobjs == 1 && mock.out[0].handle == so_out);
    CHECK(mock.syncobj[so_out - 1].fence == 2);
-   CHECK(mock.submit.flags == MSM_PIPE_3D0);
+   CHECK(mock.submit.flags == (MSM_PIPE_3D0 | MSM_SUBMIT_SYNCOBJ_IN | MSM_SUBMIT_SYNCOBJ_OUT));
 
    /* relocs are refused (softpin only), and a failed submit leaves no sync file behind */
    int before = mock_live_syncobjs();
@@ -264,7 +264,7 @@ static void test_submit(int fd)
    w.timeout.tv_sec = t / 1000000000;
    w.timeout.tv_nsec = t % 1000000000;
    CHECK(drmCommandWrite(fd, DRM_MSM_WAIT_FENCE, &w, sizeof(w)) == -ETIMEDOUT);
-   CHECK(near(mock.last_timeout, mock.now + 2000000000));
+   CHECK(near(mock.last_timeout, 2000000000));
    mock_retire();
    CHECK(drmCommandWrite(fd, DRM_MSM_WAIT_FENCE, &w, sizeof(w)) == 0);
    mock.auto_retire = true;
@@ -327,7 +327,7 @@ static void test_syncobj(int fd)
    CHECK(drmSyncobjExportSyncFile(fd, c, &sf2) == 0);
    pfd.fd = sf2;
    pfd.revents = 0;
-   CHECK(neosymbian_poll(&pfd, 1, 10) == 0 && near(mock.last_timeout, mock.now + 10000000));
+   CHECK(neosymbian_poll(&pfd, 1, 10) == 0 && mock.last_timeout == 10000000);
 
    /* SYNC_IOC_MERGE: a sync file for both; FILE_INFO counts them */
    struct sync_merge_data m = {.fd2 = sf2};

@@ -16,7 +16,6 @@ struct neodrm_transport {
    int (*request)(int fn, void *a1);           /* DoRequest (enum neo_gpu_request), waited for */
    void *(*map)(int32_t chunk, uint64_t *size); /* a chunk handle's base and size here; NULL if it fails */
    void (*close_handle)(int32_t handle);       /* a kernel handle the driver opened in this process */
-   int64_t (*now_ns)(void);                    /* the clock of the uAPI's absolute timeouts */
 };
 
 /* The platform's transport: neodrm_euser.cpp on the device, the mock in host tests. */
