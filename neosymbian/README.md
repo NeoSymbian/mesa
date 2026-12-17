@@ -98,6 +98,7 @@ commit. "compat" in the table means this folder, added in the commit that adds t
 | No `openat`/`fstatat`/`unlinkat`/`dirfd`, no `statvfs` | util/disk_cache.c, disk_cache_os.c | GL2: the shader cache is always the database type (`mesa_cache_db`); the multi-file cache's folder walks are left out | 06f3bf4 |
 | No `MAP_FIXED`/`MAP_ANONYMOUS` (the cache index's guard pages); P.I.P.S.'s file `mmap` goes through System V shared memory, which fails here | util/disk_cache_os.c | GL2: the index is read into the heap when the cache opens and written back when it closes (one process per cache) | 06f3bf4 + GL2 fix |
 | No `HOME` or passwd database (the cache's folder) | util/disk_cache_os.c | GL2: without `MESA_SHADER_CACHE_DIR`, the cache lives in `C:/private/<SID>` (`neosymbian_cache_home`, neodrm_euser.cpp) | 06f3bf4 |
+| P.I.P.S. file calls are slow (each a file-server request): a cache miss reads every database part's headers, 50 parts by default | util/mesa_cache_db_multipart.c | GL2: one part on Symbian (`MESA_DISK_CACHE_DATABASE_NUM_PARTS` still overrides) | GL2 |
 | No `flock` | util/mesa_cache_db.c | compat: always succeeds. Data caging gives each process its own cache folder, so one process writes it | compat |
 | ir3 tests always built (they need `fmemopen`, `errx`) | freedreno/ir3/meson.build | Built only with `-Dbuild-tests=true` | e1c858c |
 | No `static_assert` macro in C (`<assert.h>` predates C11) | everywhere | compat: `static_assert` → `_Static_assert` | compat |
