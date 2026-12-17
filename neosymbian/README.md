@@ -1,4 +1,4 @@
-# Mesa for NeoSymbian (GL0, GL1)
+# Mesa for NeoSymbian (GL0, GL1, GL2)
 
 GL0 was a time-boxed spike. It showed that Mesa's freedreno gallium driver, with GLES2 and EGL (surfaceless), builds
 as **static** code for the NeoSymbian user side and links into one program. The user side is ARMv8-A AArch32 with the
@@ -21,13 +21,16 @@ BUILDTYPE=minsize fork/mesa/neosymbian/build.sh DIR  # -Os
 The script runs six steps:
 1. `meson setup` with `cross-armv8-symbian.txt`. Host system `symbian`, `arm` / `armv8-a`. The compilers are the SDK's
    `armv8-symbian-gcc/g++/ar`. The options are freedreno (msm), GLES2, EGL surfaceless and `opengl=true`. Everything
-   else is off: no Vulkan, X11/Wayland, GBM, LLVM, shader cache, zstd, expat, zlib or xmlconfig.
+   else is off: no Vulkan, X11/Wayland, GBM, LLVM, zstd, expat or xmlconfig. The shader cache is on (GL2, below),
+   with zlib: P.I.P.S.'s `zlib.h` through `libdrm-stub/pkgconfig/zlib.pc`.
    `--wrap-mode=nodownload` keeps the host-tool subprojects (libarchive, libxml2, lua) out.
 2. `ninja` builds only what libgallium, libEGL and libGLESv2 would be linked from. Symbian has no DSOs, so the `.so`
    links themselves are never built, and neither are the host tools (`fd5_layout`, `fd6_layout`).
 3. Those objects and archives are merged into **`BUILDDIR/neosymbian/libneomesa.a`** (about 36 MB with symbols): the
    static library an EXE links. Its calls to `open`, `close`, `dup`, `fcntl`, `ioctl`, `poll`, `lseek` and `fstat` are
-   renamed to `neosymbian_*` (`objcopy --redefine-sym`), neodrm's (see the device fd below).
+   renamed to `neosymbian_*` (`objcopy --redefine-sym`), neodrm's (see the device fd below). Its zlib calls
+   (`deflateInit_`, `deflate`, `deflateEnd`, `inflateInit_`, `inflate`, `inflateEnd`, `crc32`) are renamed to the
+   `*_r` names `libzcore.dll` exports (P.I.P.S.'s `libz.dll` is not in the ROM), so the EXEs link `libs=...,libzcore`.
 4. `neodrm/neodrm.c` and `neodrm/neodrm_euser.cpp` are compiled: `neodrm.o` and `neodrm_euser.o`, which an EXE links
    with the archive.
 5. `test/egltest.c` is linked into `BUILDDIR/neosymbian/egltest.elf`. The test calls `eglGetPlatformDisplay(SURFACELESS)`,
@@ -41,7 +44,8 @@ The script runs six steps:
 
 **NEOGL.EXE** (0xE000A001, `exes.txt` here) is linked by build's `build_rust_exe.py`, which takes any static archive
 that defines `E32Main`: copy `libneogl.a` and `exes.txt` (as e.g. `rust/neogl.txt`, or its line into `rust/exes.txt`)
-into build's `rust/`. With `BUILDTYPE=minsize` the image is 15.1 MB (code 14.9 MB); `strip --strip-debug` the archive
+into build's `rust/`. Since GL2, build's `neo apps` does that from its `sources.lock` pin (`mesa`), with
+`BUILDTYPE=minsize STRIP=1`. With `BUILDTYPE=minsize` the image is 15.1 MB (code 14.9 MB); `strip --strip-debug` the archive
 first (215 MB with `-g`, 31 MB without). It imports 198 functions (euser 24, libc 114, libpthread 26, libm 34). The
 test makes a surfaceless EGL context (`EGL_NO_CONFIG_KHR`, GLES 3.0), draws a red triangle over a blue clear into a
 64×64 RGBA8 renderbuffer, reads it back and checks every pixel, and checks that `GL_RENDERER` names a 615. Each line goes
@@ -90,7 +94,11 @@ commit. "compat" in the table means this folder, added in the commit that adds t
 | No `std::mutex` (arm-none-eabi's libstdc++ has no gthreads) | util/texcompress_astc_luts.* | `simple_mtx_t` plus a scope unlock | 00014d3 |
 | No `MAP_ANON` | gallium/auxiliary/rtasm/rtasm_execmem.c | The malloc fallback. rtasm only matters on x86 | f2ace9f |
 | No `nftw` and no `/proc/device-tree` | freedreno/perfcntrs/freedreno_dt.c | Not built on symbian; only tools (fdperf, pps) use it | f98598c |
-| No build-id notes (`dl_iterate_phdr`) | freedreno/ir3/ir3_disk_cache.cpp | No ir3 disk cache without them (the shader cache is off anyway) | cf966fe |
+| No build-id notes (`dl_iterate_phdr`) | freedreno/ir3/ir3_disk_cache.cpp | GL2: the cache key is Mesa's version and git commit (`git_sha1.h`) instead | cf966fe, 49fcbc3 |
+| No `openat`/`fstatat`/`unlinkat`/`dirfd`, no `statvfs` | util/disk_cache.c, disk_cache_os.c | GL2: the shader cache is always the database type (`mesa_cache_db`); the multi-file cache's folder walks are left out | 06f3bf4 |
+| No `MAP_FIXED`/`MAP_ANONYMOUS` (the cache index's guard pages) | util/disk_cache_os.c | GL2: the index file is mapped alone, `MAP_SHARED` (P.I.P.S. writes it back at `munmap`) | 06f3bf4 |
+| No `HOME` or passwd database (the cache's folder) | util/disk_cache_os.c | GL2: without `MESA_SHADER_CACHE_DIR`, the cache lives in `C:/private/<SID>` (`neosymbian_cache_home`, neodrm_euser.cpp) | 06f3bf4 |
+| No `flock` | util/mesa_cache_db.c | compat: always succeeds. Data caging gives each process its own cache folder, so one process writes it | compat |
 | ir3 tests always built (they need `fmemopen`, `errx`) | freedreno/ir3/meson.build | Built only with `-Dbuild-tests=true` | e1c858c |
 | No `static_assert` macro in C (`<assert.h>` predates C11) | everywhere | compat: `static_assert` → `_Static_assert` | compat |
 | `NULL` is a plain `0` in C (e32def.h) | `%p` and varargs, e.g. freedreno's `DBG_BLIT` | compat: `((void *)0)` in C | compat |
@@ -152,6 +160,53 @@ numbers (FENCE_SN_IN), relocs.
 
 **Not tried (GL1 stretch):** a native host build of freedreno + EGL over the mock. Mesa's meson has no darwin KMS
 system, and EGL and the DRI loader assume DSOs there, so it would need host-only Mesa patches.
+
+## GL2: NEOGLES and the shader cache
+
+**NEOGLES.EXE** (0xE000A003, `exes.txt`): `test/neogles.c`, started by `test/neogl_main.cpp` built with `-DNEOGLES`.
+Our own focused cases rather than a dEQP slice (dEQP's framework is C++ with exceptions and a test-log layer; porting
+it is out of proportion to the subset the browser needs). Each case prints `NEOGLES <case>: ok` or
+`NEOGLES <case>: FAIL <why>` to the debug log; the last lines are `NEOGLES: N cases, N ok, N failed` and
+`neogles: PASS|FAIL (N failed)` (the exit reason is N).
+
+| Case | What |
+|---|---|
+| info | GL_VERSION is OpenGL ES 3.x, GLSL 3.x, the renderer a 615; prints the extensions WebRender looks for |
+| limits | texture, renderbuffer, attribute, sampler, uniform-buffer, attachment, sample and feedback limits |
+| state | enable defaults, depth func, front face, unpack alignment, blend state round trip, INVALID_ENUM |
+| buffers | BufferData/SubData, MapBufferRange read and write, CopyBufferSubData |
+| tex_rgba8, tex_bgra8, tex_r8, tex_rg8, tex_rgba16f | a 2x2 texture of the format sampled texel for texel; the renderable ones also cleared as a framebuffer and read back |
+| pbo | an upload from a pixel unpack buffer with UNPACK_ROW_LENGTH, a readback into a pixel pack buffer |
+| mipmap | GenerateMipmap, textureLod of the 1x1 level |
+| fbo_completeness | missing attachment, empty texture, RGBA8, RGBA8 + D24S8, mixed sample counts |
+| blit | BlitFramebuffer 1:1, flipped in y, scaled down with GL_LINEAR |
+| msaa_resolve | a 4x RGBA8 renderbuffer drawn and resolved by a blit; the edge has part-covered pixels |
+| draw_elements_depth | DrawElements and DrawRangeElements with a depth buffer and the scissor |
+| instanced | DrawArraysInstanced with per-instance attributes (VertexAttribDivisor) |
+| ubo | two std140 blocks at BindBufferRange offsets |
+| vertex_texture_fetch | RGBA32F and RGBA32I textures read with texelFetch in the vertex shader (WebRender's GPU cache) |
+| transform_feedback | a varying captured with RASTERIZER_DISCARD, PRIMITIVES_WRITTEN |
+| sync_query | FenceSync/ClientWaitSync, ANY_SAMPLES_PASSED with and without samples |
+| shader_errors | a compile error and a link error are reported |
+| blend_mrt | WebRender's premultiplied blend (ONE, ONE_MINUS_SRC_ALPHA), two colour attachments |
+| wr_<shader>(<features>) | 33 WebRender programs (`test/wr_shaders.h`) compiled and linked, timed |
+
+**WebRender's shaders:** `test/wr_shaders.py WEBRENDER_CHECKOUT > test/wr_shaders.h` takes every `webrender/res` file
+the 33 programs include (MPL-2.0, so the generated header says so) and the (shader, features) list: the variants a plain
+page needs first, from `webrender_build`'s `shader_features.rs` for GLES without advanced blend, dual-source blending or
+external textures. `neogles.c` assembles each program as `build_shader_strings` does for `ShaderVersion::Gles`. A
+program's time is compile + link + the wait for freedreno's compile threads (`GL_COMPLETION_STATUS_KHR` of
+GL_KHR_parallel_shader_compile), which a first draw would otherwise wait for. The summary line is
+`NEOGLES wr: N programs, compile+link min/avg/max, total (shader cache on|off)`.
+
+**Arguments:** `fake` (QEMU `virt`, as NEOGL's), `nocache` (`MESA_SHADER_CACHE_DISABLE`: the compile cost alone),
+`clean` (empties the cache first: a cold run), `wronly` (only the WebRender programs).
+
+**The shader cache:** Mesa's disk cache, type database (`mesa_shader_cache_db/`), in `C:/private/<SID>` of the process
+(`C:/private/e000a003` for NEOGLES) unless `MESA_SHADER_CACHE_DIR` says otherwise. Two layers use it: the GLSL cache
+(a warm `glCompileShader`/`glLinkProgram` skips the GLSL compile and link) and ir3's (the freedreno binaries). Writes go
+through a cache thread; `eglTerminate` waits for them. The key is Mesa's version and commit: a Mesa rebuilt from a dirty
+tree keeps the old key, so run `neogles clean` after one.
 
 ## Decisions taken in GL1 (from GL0's list)
 
