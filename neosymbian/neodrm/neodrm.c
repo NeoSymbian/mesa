@@ -820,6 +820,21 @@ int drmOpenWithType(const char *name, const char *busid, int type)
    return fd < 0 ? -errno : fd;
 }
 
+int neodrm_prime_fd_from_chunk(int32_t chunk)
+{
+   struct obj *o = obj_new(K_PRIME);
+   if (!o) {
+      if (T)
+         T->close_handle(chunk);
+      return -ENOMEM;
+   }
+   o->chunk = chunk;
+   int fd = fd_new(o);
+   if (fd < 0)
+      obj_put(o);
+   return fd;
+}
+
 int drmPrimeHandleToFD(int fd, uint32_t handle, uint32_t flags, int *prime_fd)
 {
    struct drm_prime_handle a = {.handle = handle, .flags = flags, .fd = -1};

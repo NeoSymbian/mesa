@@ -117,10 +117,11 @@ commit. "compat" in the table means this folder, added in the commit that adds t
 | `neodrm/neodrm_uapi.h` | uAPI v1 in C, a mirror of `neo_gpu.h` (checked against it, size by size, when `neodrm_euser.cpp` compiles) |
 | `neodrm/neodrm.c` | `drmIoctl`, `drmCommand*`, `drmGetVersion` (msm 1.12), `drmGetCap`, `drmGetDevice(s)2`, `drmPrime*`, `drmSyncobj*`; the DRM fds; `neosymbian_mmap/munmap` (the `os_mmap` hook) |
 | `neodrm/neodrm_euser.cpp` | The device transport over `RBusLogicalChannel` ("NeoGpu"), plus `neosymbian_get_total_physical_memory` (`UserHal::MemoryInfo`). Device only |
+| `neodrm_prime_fd_from_chunk` | GL3: a prime fd for a chunk handle another process shared (the browser's protocol 1.26 buffers), for `glImportMemoryFdEXT`; `build.sh` also writes `libneodrm.a` (neodrm.o + neodrm_euser.o) for the browser's engine |
 | `neodrm/test/` | The host tests: a mock LDD (`neodrm_mock.c`) and `neodrm_test.c` |
 
 **Host tests:** `fork/mesa/neosymbian/neodrm/test/run.sh` builds `neodrm.c` with the mock using the host's `cc`
-(ASan + UBSan, `-Werror`) and runs it: `neodrm: 144 checks, 0 failed`. The tests go through the calls Mesa makes:
+(ASan + UBSan, `-Werror`) and runs it: `neodrm: 148 checks, 0 failed`. The tests go through the calls Mesa makes:
 the device (probe, open, version, caps, `fcntl(F_DUPFD_CLOEXEC)`, `fstat`), params (BSD- and Linux-encoded requests),
 GEM (new, info, the offset as a chunk handle, `mmap`, CPU_PREP with its deadline, madvise, close), submit (bos, cmds,
 FENCE_FD_IN/OUT, SYNCOBJ_IN/OUT, relocs refused, WAIT_FENCE, submit queues), sync objects (create, wait, reset, signal,

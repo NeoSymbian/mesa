@@ -23,6 +23,11 @@ const struct neodrm_transport *neodrm_transport_default(void);
 /* Replaces it (tests); call before the first open. */
 void neodrm_set_transport(const struct neodrm_transport *t);
 
+/* GL3: a prime (dma-buf) fd for a chunk handle another process shared (the browser's protocol 1.26 buffers), for
+ * glImportMemoryFdEXT or EGL's dma-buf import. It takes the handle over (closed with the fd); -errno on failure, the
+ * handle closed then too. */
+int neodrm_prime_fd_from_chunk(int32_t chunk);
+
 /* The DRM render node neodrm answers for. */
 #define NEODRM_RENDER_NODE "/dev/dri/renderD128"
 
