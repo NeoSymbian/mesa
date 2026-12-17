@@ -173,6 +173,7 @@ it is out of proportion to the subset the browser needs). Each case prints `NEOG
 | Case | What |
 |---|---|
 | info | GL_VERSION is OpenGL ES 3.x, GLSL 3.x, the renderer a 615; prints the extensions WebRender looks for |
+| triangle | NEOGL's GL1 check: a triangle over a 64x64 RGBA8 renderbuffer, every pixel as drawn (so an image can carry NEOGLES alone) |
 | limits | texture, renderbuffer, attribute, sampler, uniform-buffer, attachment, sample and feedback limits |
 | state | enable defaults, depth func, front face, unpack alignment, blend state round trip, INVALID_ENUM |
 | buffers | BufferData/SubData, MapBufferRange read and write, CopyBufferSubData |

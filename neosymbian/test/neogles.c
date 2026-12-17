@@ -205,6 +205,61 @@ static int case_info(void)
    return 1;
 }
 
+/* NEOGL's triangle (GL1): (-1,-1) (1,-1) (-1,1) over a 64x64 RGBA8 renderbuffer covers the pixels whose centres
+ * have x + y < 63 and maybe the 64 on the diagonal, which the fill rule decides; every other pixel stays blue */
+static int case_triangle(void)
+{
+   enum { N = 64 };
+   static const char kFs[] = "#version 300 es\nprecision mediump float;\nout vec4 color;\n"
+                             "void main() { color = vec4(1.0, 0.0, 0.0, 1.0); }\n";
+   GLuint prog = program(VS_QUAD, kFs);
+   if (!prog)
+      return 0;
+   GLuint rb, fb, vb;
+   glGenRenderbuffers(1, &rb);
+   glBindRenderbuffer(GL_RENDERBUFFER, rb);
+   glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, N, N);
+   glGenFramebuffers(1, &fb);
+   glBindFramebuffer(GL_FRAMEBUFFER, fb);
+   glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, rb);
+   GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+   static const GLfloat kTri[] = {-1, -1, 1, -1, -1, 1};
+   glGenBuffers(1, &vb);
+   glBindBuffer(GL_ARRAY_BUFFER, vb);
+   glBufferData(GL_ARRAY_BUFFER, sizeof(kTri), kTri, GL_STATIC_DRAW);
+   glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, NULL);
+   glEnableVertexAttribArray(0);
+   glViewport(0, 0, N, N);
+   clear(0, 0, 1, 1);
+   glUseProgram(prog);
+   glDrawArrays(GL_TRIANGLES, 0, 3);
+   glDisableVertexAttribArray(0);
+   static unsigned px[N * N];
+   memset(px, 0x5a, sizeof(px));
+   glReadPixels(0, 0, N, N, GL_RGBA, GL_UNSIGNED_BYTE, px);
+   int red = 0, wrong = 0, first = -1;
+   for (int y = 0; y < N; y++)
+      for (int x = 0; x < N; x++) {
+         unsigned p = px[y * N + x];
+         if ((x + y < N - 1 && p != RED) || (x + y > N - 1 && p != BLUE) || (p != RED && p != BLUE)) {
+            if (first < 0)
+               first = y * N + x;
+            wrong++;
+         }
+         red += p == RED;
+      }
+   glUseProgram(0);
+   glDeleteProgram(prog);
+   glDeleteBuffers(1, &vb);
+   glBindFramebuffer(GL_FRAMEBUFFER, 0);
+   glDeleteFramebuffers(1, &fb);
+   glDeleteRenderbuffers(1, &rb);
+   REQUIRE(status == GL_FRAMEBUFFER_COMPLETE, "framebuffer 0x%x", status);
+   REQUIRE(wrong == 0 && red >= 2016 && red <= 2016 + N, "%d red, %d wrong, first (%d,%d) = %08x", red, wrong,
+           first < 0 ? 0 : first % N, first < 0 ? 0 : first / N, first < 0 ? 0 : px[first]);
+   return 1;
+}
+
 static int case_limits(void)
 {
    static const struct { GLenum e; GLint min; const char *name; } kLimits[] = {
@@ -1252,6 +1307,7 @@ int neogles_run(const char *args)
    if (!strstr(args, "wronly")) {
       static const struct { const char *name; int (*fn)(void); } kCases[] = {
          {"info", case_info},
+         {"triangle", case_triangle},
          {"limits", case_limits},
          {"state", case_state},
          {"buffers", case_buffers},
