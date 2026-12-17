@@ -18,7 +18,7 @@ fork/mesa/neosymbian/build.sh [BUILDDIR]            # default BUILDDIR: fork/mes
 BUILDTYPE=minsize fork/mesa/neosymbian/build.sh DIR  # -Os
 ```
 
-The script runs five steps:
+The script runs six steps:
 1. `meson setup` with `cross-armv8-symbian.txt`. Host system `symbian`, `arm` / `armv8-a`. The compilers are the SDK's
    `armv8-symbian-gcc/g++/ar`. The options are freedreno (msm), GLES2, EGL surfaceless and `opengl=true`. Everything
    else is off: no Vulkan, X11/Wayland, GBM, LLVM, shader cache, zstd, expat, zlib or xmlconfig.
@@ -36,8 +36,17 @@ The script runs five steps:
    multilib). The link uses the SDK's link mode: P.I.P.S., libm, libpthread and euser resolve against weak stubs of
    their frozen exports, so a symbol P.I.P.S. lacks shows up as undefined. The link has **no undefined symbols**.
 
-The real EXE link (into an E32 image) is build's `build_rust_exe.py` on the build machine: a `rust/exes.txt` line with
-`libs=libc,libpthread,libm` (plus `libz` for freedreno's command-stream dumps).
+6. **`BUILDDIR/neosymbian/libneogl.a`** (GL1): `test/neogl.c` (the test), `test/neogl_main.cpp` (`E32Main`, the debug
+   log, the few stubs an EXE still needs), neodrm, the C++ runtime and `libneomesa.a` in one archive.
+
+**NEOGL.EXE** (0xE000A001, `exes.txt` here) is linked by build's `build_rust_exe.py`, which takes any static archive
+that defines `E32Main`: copy `libneogl.a` and `exes.txt` (as e.g. `rust/neogl.txt`, or its line into `rust/exes.txt`)
+into build's `rust/`. With `BUILDTYPE=minsize` the image is 15.1 MB (code 14.9 MB); `strip --strip-debug` the archive
+first (215 MB with `-g`, 31 MB without). It imports 198 functions (euser 24, libc 114, libpthread 26, libm 34). The
+test makes a surfaceless EGL context (`EGL_NO_CONFIG_KHR`, GLES 3.0), draws a red triangle over a blue clear into a
+64×64 RGBA8 renderbuffer, reads it back and checks every pixel, and checks that `GL_RENDERER` names a 615. Each line goes
+to the debug log (`RDebug::Printf`, prefix `neogl:`), the last one `neogl: PASS|FAIL (N failed)`; the exit reason is N.
+Mesa's threads get a 1 MB stack (`thrd_create`; P.I.P.S. gives 8 KB by default). FD_RD_DUMP's zlib calls are stubs.
 
 ## Size (egltest.elf, `--gc-sections`, ARM state)
 

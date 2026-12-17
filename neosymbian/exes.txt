@@ -1,0 +1,3 @@
+# The EXEs NeoSymbian/build builds from this fork (copy to build/rust/ with build.sh's BUILDDIR/neosymbian/libneogl.a).
+# NEOGL.EXE (GL1, docs hardware/gpu-mesa.md): a GLES triangle on freedreno, read back and checked; UID block 0xE000Axxx.
+NEOGL.EXE      0xE000A001  libneogl.a         stack=0x100000 heap=0x4000000 libs=libc,libpthread,libm

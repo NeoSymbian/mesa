@@ -67,3 +67,17 @@ armv8-symbian-gcc -o "$B/neosymbian/egltest-alone.elf" "$B/neosymbian/egltest.o"
 	-Wl,--unresolved-symbols=ignore-all
 armv8-symbian-size "$B/neosymbian/egltest-alone.elf" "$B/neosymbian/egltest.elf" 2>/dev/null || \
 	"${NEOSYMBIAN_SDK:-$HOME/.local/share/neosymbian-sdk}/arm-gnu/bin/arm-none-eabi-size" "$B/neosymbian/egltest-alone.elf" "$B/neosymbian/egltest.elf"
+# NEOGL.EXE (GL1): its test and start-up, neodrm, the C++ runtime (operator new/delete are build's start-up code's)
+# and the Mesa archive, as one archive build's build_rust_exe.py links (exes.txt here)
+armv8-symbian-gcc -O2 -Wall -I"$SRC/include" -c "$HERE/test/neogl.c" -o "$B/neosymbian/neogl.o"
+armv8-symbian-g++ -O2 -Wall -c "$HERE/test/neogl_main.cpp" -o "$B/neosymbian/neogl_main.o"
+rm -f "$B/neosymbian/libneogl.a"
+{
+	echo "CREATE $B/neosymbian/libneogl.a"
+	echo "ADDLIB $B/neosymbian/libneomesa.a"
+	for m in neogl neogl_main neodrm neodrm_euser cxxrt tree list hashtable_c++0x class_type_info si_class_type_info \
+		tinfo dyncast vmi_class_type_info; do echo "ADDMOD $B/neosymbian/$m.o"; done
+	echo SAVE; echo END
+} | armv8-symbian-ar -M
+armv8-symbian-ranlib "$B/neosymbian/libneogl.a"
+ls -l "$B/neosymbian/libneogl.a"
