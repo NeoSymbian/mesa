@@ -914,6 +914,7 @@ static int case_shader_errors(void)
                                "void main() { color = missing; }\n");
    glDeleteProgram(p);
    REQUIRE(!p, "a program with an unmatched varying linked");
+   why[0] = 0; /* the expected link error is not this case's result */
    return 1;
 }
 
@@ -956,6 +957,71 @@ static int case_blend_mrt(void)
    target_free(&t);
    REQUIRE(near(p0, RGBA(128, 0, 128, 255), 1), "blended %08x, want %08x", p0, RGBA(128, 0, 128, 255));
    REQUIRE(p1 == GREEN, "second attachment %08x", p1);
+   return 1;
+}
+
+/* ---- the shader cache ---- */
+
+/* Mesa's own (util/disk_cache.h, util/compress.h), declared here: their headers pull in Mesa's build tree */
+struct disk_cache;
+struct disk_cache *disk_cache_create(const char *gpu_name, const char *driver_id, uint64_t driver_flags);
+void disk_cache_destroy(struct disk_cache *cache);
+void disk_cache_wait_for_idle(struct disk_cache *cache);
+void disk_cache_compute_key(struct disk_cache *cache, const void *data, size_t size, unsigned char key[20]);
+void disk_cache_put(struct disk_cache *cache, const unsigned char key[20], const void *data, size_t size, void *meta);
+void *disk_cache_get(struct disk_cache *cache, const unsigned char key[20], size_t *size);
+size_t util_compress_max_compressed_len(size_t in_data_size);
+size_t util_compress_deflate(const unsigned char *in, size_t in_size, unsigned char *out, size_t out_size);
+int util_compress_inflate(const unsigned char *in, size_t in_size, unsigned char *out, size_t out_size);
+
+static char cache_dir[96];
+
+/* what the cache needs, step by step: zlib (libzcore), stdio read/write on one "r+b" stream as mesa_cache_db.c
+ * does, then a put and get through Mesa's disk cache */
+static int case_shader_cache(void)
+{
+   static unsigned char data[4096], packed[4200], back[4096];
+   for (unsigned i = 0; i < sizeof(data); i++)
+      data[i] = (unsigned char)(i % 251 ^ i / 97);
+   size_t max = util_compress_max_compressed_len(sizeof(data));
+   size_t n = util_compress_deflate(data, sizeof(data), packed, max < sizeof(packed) ? max : sizeof(packed));
+   REQUIRE(n > 0, "deflate failed (libzcore)");
+   REQUIRE(util_compress_inflate(packed, n, back, sizeof(back)) && !memcmp(back, data, sizeof(data)),
+           "inflate of %u bytes failed (libzcore)", (unsigned)n);
+
+   char path[160];
+   snprintf(path, sizeof(path), "%s/probe", cache_dir);
+   FILE *f = fopen(path, "w+b");
+   REQUIRE(f, "fopen %s", path);
+   static const char kHead[20] = "MESA_DB";
+   char head[20] = "";
+   int ok = fwrite(kHead, 1, 20, f) == 20;
+   rewind(f);
+   fflush(f);
+   ok = ok && fread(head, 1, 20, f) == 20 && !memcmp(head, kHead, 20);
+   ok = ok && !fseek(f, 0, SEEK_END);
+   long end = ftell(f);
+   ok = ok && end == 20 && fwrite(data, 1, 100, f) == 100;
+   fflush(f);
+   ok = ok && !fseek(f, 20, SEEK_SET) && fread(back, 1, 100, f) == 100 && !memcmp(back, data, 100);
+   fclose(f);
+   unlink(path);
+   REQUIRE(ok, "stdio on one r+b stream: read, seek, write, read back failed (end %ld)", end);
+
+   char id[32];
+   snprintf(id, sizeof(id), "probe-%ld", (long)time(NULL));
+   struct disk_cache *c = disk_cache_create("neogles", id, 0);
+   REQUIRE(c, "disk_cache_create failed");
+   unsigned char key[20];
+   disk_cache_compute_key(c, id, strlen(id), key);
+   disk_cache_put(c, key, data, sizeof(data), NULL);
+   disk_cache_wait_for_idle(c);
+   size_t size = 0;
+   void *got = disk_cache_get(c, key, &size);
+   ok = got && size == sizeof(data) && !memcmp(got, data, size);
+   free(got);
+   disk_cache_destroy(c);
+   REQUIRE(ok, "disk cache put + get: %s (%u bytes)", got ? "wrong data" : "nothing back", (unsigned)size);
    return 1;
 }
 
@@ -1110,6 +1176,34 @@ static void remove_tree(const char *path)
    rmdir(path);
 }
 
+/* what the shader cache left on C: (two levels), so a run shows whether it wrote anything */
+static int cache_files;
+static long cache_bytes;
+
+static void list_tree(const char *path, int depth)
+{
+   DIR *d = opendir(path);
+   if (!d) {
+      say("NEOGLES cache: %s missing", path);
+      return;
+   }
+   struct dirent *e;
+   char child[512];
+   while ((e = readdir(d)) != NULL) {
+      if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
+         continue;
+      snprintf(child, sizeof(child), "%s/%s", path, e->d_name);
+      struct stat st;
+      if (stat(child, &st))
+         continue;
+      if (S_ISDIR(st.st_mode) && depth > 0)
+         list_tree(child, depth - 1);
+      else
+         cache_files++, cache_bytes += st.st_size;
+   }
+   closedir(d);
+}
+
 static int failed, passed;
 
 static void run(const char *name, int (*fn)(void))
@@ -1129,9 +1223,10 @@ static void run(const char *name, int (*fn)(void))
 
 int neogles_run(const char *args)
 {
-   char dir[96];
+   char dir[192];
    const char *home = getenv("MESA_SHADER_CACHE_DIR");
-   snprintf(dir, sizeof(dir), "%s/mesa_shader_cache_db", home ? home : neosymbian_cache_home());
+   snprintf(cache_dir, sizeof(cache_dir), "%s", home ? home : neosymbian_cache_home());
+   snprintf(dir, sizeof(dir), "%s/mesa_shader_cache_db", cache_dir);
    if (strstr(args, "nocache"))
       setenv("MESA_SHADER_CACHE_DISABLE", "true", 1);
    if (strstr(args, "clean")) {
@@ -1182,6 +1277,8 @@ int neogles_run(const char *args)
       for (unsigned i = 0; i < sizeof(kCases) / sizeof(kCases[0]); i++)
          run(kCases[i].name, kCases[i].fn);
    }
+   if (cache)
+      run("shader_cache", case_shader_cache);
    int nwr = sizeof(wr_programs) / sizeof(wr_programs[0]), nok = 0;
    double min = 1e9, max = 0, sum = 0;
    for (wr_index = 0; wr_index < nwr; wr_index++) {
@@ -1204,6 +1301,11 @@ int neogles_run(const char *args)
    eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
    eglDestroyContext(dpy, ctx);
    eglTerminate(dpy); /* the shader cache's writes are flushed here */
+   if (cache) {
+      cache_files = 0, cache_bytes = 0;
+      list_tree(dir, 1);
+      say("NEOGLES cache: %s holds %d files, %ld bytes", dir, cache_files, cache_bytes);
+   }
    say("NEOGLES: %d cases, %d ok, %d failed", passed + failed, passed, failed);
    return failed;
 }

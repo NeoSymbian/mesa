@@ -96,7 +96,7 @@ commit. "compat" in the table means this folder, added in the commit that adds t
 | No `nftw` and no `/proc/device-tree` | freedreno/perfcntrs/freedreno_dt.c | Not built on symbian; only tools (fdperf, pps) use it | f98598c |
 | No build-id notes (`dl_iterate_phdr`) | freedreno/ir3/ir3_disk_cache.cpp | GL2: the cache key is Mesa's version and git commit (`git_sha1.h`) instead | cf966fe, 49fcbc3 |
 | No `openat`/`fstatat`/`unlinkat`/`dirfd`, no `statvfs` | util/disk_cache.c, disk_cache_os.c | GL2: the shader cache is always the database type (`mesa_cache_db`); the multi-file cache's folder walks are left out | 06f3bf4 |
-| No `MAP_FIXED`/`MAP_ANONYMOUS` (the cache index's guard pages) | util/disk_cache_os.c | GL2: the index file is mapped alone, `MAP_SHARED` (P.I.P.S. writes it back at `munmap`) | 06f3bf4 |
+| No `MAP_FIXED`/`MAP_ANONYMOUS` (the cache index's guard pages); P.I.P.S.'s file `mmap` goes through System V shared memory, which fails here | util/disk_cache_os.c | GL2: the index is read into the heap when the cache opens and written back when it closes (one process per cache) | 06f3bf4 + GL2 fix |
 | No `HOME` or passwd database (the cache's folder) | util/disk_cache_os.c | GL2: without `MESA_SHADER_CACHE_DIR`, the cache lives in `C:/private/<SID>` (`neosymbian_cache_home`, neodrm_euser.cpp) | 06f3bf4 |
 | No `flock` | util/mesa_cache_db.c | compat: always succeeds. Data caging gives each process its own cache folder, so one process writes it | compat |
 | ir3 tests always built (they need `fmemopen`, `errx`) | freedreno/ir3/meson.build | Built only with `-Dbuild-tests=true` | e1c858c |
