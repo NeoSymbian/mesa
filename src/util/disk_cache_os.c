@@ -37,6 +37,10 @@
 #include "util/u_debug.h"
 #include "util/disk_cache.h"
 #include "util/disk_cache_os.h"
+#include "util/detect_os.h"
+#if DETECT_OS_SYMBIAN
+#include "neosymbian_hooks.h"
+#endif
 
 #if DETECT_OS_WINDOWS
 
@@ -95,7 +99,9 @@ disk_cache_get_function_identifier(void *ptr, blake3_hasher *ctx)
 #include <sys/mman.h>
 #include <sys/types.h>
 #include <sys/stat.h>
+#if !DETECT_OS_SYMBIAN
 #include <sys/statvfs.h>
+#endif
 #include <unistd.h>
 #include "utime.h"
 
@@ -239,6 +245,9 @@ choose_lru_file_matching(const char *dir_path,
                                            const struct stat *,
                                            const char *, const size_t))
 {
+#if DETECT_OS_SYMBIAN
+   return NULL;
+#else
    DIR *dir;
    struct dirent *dir_ent;
 
@@ -353,6 +362,7 @@ choose_lru_file_matching(const char *dir_path,
    closedir(dir);
 
    return lru_file_list;
+#endif
 }
 
 /* Is entry a regular file, and not having a name with a trailing
@@ -542,10 +552,12 @@ disk_cache_size_is_valid(struct disk_cache *cache)
    if (size % 512)
       return false;
 
+#if !DETECT_OS_SYMBIAN
    struct statvfs vfs;
    if (statvfs(cache->path, &vfs) == 0 &&
        size > (uint64_t)vfs.f_blocks * vfs.f_frsize)
       return false;
+#endif
 
    return true;
 }
@@ -558,6 +570,9 @@ disk_cache_recompute_size(struct disk_cache *cache)
    uint64_t total = 0;
    time_t now = time(NULL);
 
+#if DETECT_OS_SYMBIAN
+   return;
+#else
    for (unsigned i = 0; i < 256; i++) {
       char *dir_path;
       if (asprintf(&dir_path, "%s/%02x", cache->path, i) < 0)
@@ -606,6 +621,7 @@ disk_cache_recompute_size(struct disk_cache *cache)
    }
 
    p_atomic_set(&cache->size->value, total);
+#endif
 }
 
 void
@@ -1014,6 +1030,14 @@ disk_cache_generate_cache_dir(void *mem_ctx, const char *gpu_name,
       }
    }
 
+#if DETECT_OS_SYMBIAN
+   if (!path) {
+      path = concatenate_and_mkdir(mem_ctx, neosymbian_cache_home(), cache_dir_name, mkdir);
+      if (!path)
+         return NULL;
+   }
+#endif
+
    if (!path) {
       const char *home = os_get_option("HOME");
 
@@ -1237,6 +1261,13 @@ disk_cache_mmap_cache_index(void *mem_ctx, struct disk_cache *cache)
     * guarantees of the cryptographic hash, a corrupt entry is
     * unlikely to ever match a real cache key).
     */
+#if DETECT_OS_SYMBIAN
+   cache->index_mmap = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+   if (cache->index_mmap == MAP_FAILED)
+      goto path_fail;
+   cache->index_reserve = cache->index_mmap;
+   cache->index_reserve_size = size;
+#else
    const size_t page_size = sysconf(_SC_PAGESIZE);
    const size_t reserve_size = ALIGN_POT(size, page_size) + 2 * page_size;
    uint8_t *reserve = mmap(NULL, reserve_size, PROT_NONE,
@@ -1252,6 +1283,7 @@ disk_cache_mmap_cache_index(void *mem_ctx, struct disk_cache *cache)
    }
    cache->index_reserve = reserve;
    cache->index_reserve_size = reserve_size;
+#endif
 
    cache->size = (p_atomic_uint64_t *) cache->index_mmap;
    cache->stored_keys = cache->index_mmap + sizeof(uint64_t);
