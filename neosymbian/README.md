@@ -129,7 +129,7 @@ commit. "compat" in the table means this folder, added in the commit that adds t
 | `neodrm/test/` | The host tests: a mock LDD (`neodrm_mock.c`) and `neodrm_test.c` |
 
 **Host tests:** `fork/mesa/neosymbian/neodrm/test/run.sh` builds `neodrm.c` with the mock using the host's `cc`
-(ASan + UBSan, `-Werror`) and runs it: `neodrm: 144 checks, 0 failed`. The tests go through the calls Mesa makes:
+(ASan + UBSan, `-Werror`) and runs it: `neodrm: 152 checks, 0 failed`. The tests go through the calls Mesa makes:
 the device (probe, open, version, caps, `fcntl(F_DUPFD_CLOEXEC)`, `fstat`), params (BSD- and Linux-encoded requests),
 GEM (new, info, the offset as a chunk handle, `mmap`, CPU_PREP with its deadline, madvise, close), submit (bos, cmds,
 FENCE_FD_IN/OUT, SYNCOBJ_IN/OUT, relocs refused, WAIT_FENCE, submit queues), sync objects (create, wait, reset, signal,
