@@ -33,10 +33,27 @@ void cxxrt_fatal(const char* aWhat, const char* aDetail)
 
 TInt E32Main()
 	{
-	// P.I.P.S. needs a cleanup stack, which a C program's crt0 would make
+	// P.I.P.S. pushes onto the cleanup stack, so it needs one and a TRAP around it (E32USER-CBase 66 without the TRAP),
+	// as a C program's crt0 gives main
 	CTrapCleanup* cleanup = CTrapCleanup::New();
 	RDebug::Printf("neogl: start");
-	TInt failures = neogl_run();
+	// Mesa's messages (EGL, the loader, freedreno) to the debug log too; the caller's environment wins
+	setenv("MESA_LOG", "syslog", 0);
+	setenv("EGL_LOG_LEVEL", "debug", 0);
+	setenv("MESA_LOG_LEVEL", "debug", 0);
+	// "neogl fake" (QEMU virt): neodrm reports an A615 for the stub GPU, so the whole CPU side runs (no real pixels)
+	TBuf<16> arg;
+	if (User::CommandLineLength() <= arg.MaxLength())
+		User::CommandLine(arg);
+	if (arg == _L("fake"))
+		setenv("NEODRM_FAKE_A615", "1", 1);
+	TInt failures = 0;
+	TRAPD(leave, failures = neogl_run());
+	if (leave != KErrNone)
+		{
+		RDebug::Printf("neogl: left with %d", leave);
+		failures++;
+		}
 	RDebug::Printf("neogl: %s (%d failed)", failures ? "FAIL" : "PASS", failures);
 	delete cleanup;
 	return failures;

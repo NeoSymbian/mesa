@@ -47,6 +47,12 @@ test makes a surfaceless EGL context (`EGL_NO_CONFIG_KHR`, GLES 3.0), draws a re
 64×64 RGBA8 renderbuffer, reads it back and checks every pixel, and checks that `GL_RENDERER` names a 615. Each line goes
 to the debug log (`RDebug::Printf`, prefix `neogl:`), the last one `neogl: PASS|FAIL (N failed)`; the exit reason is N.
 Mesa's threads get a 1 MB stack (`thrd_create`; P.I.P.S. gives 8 KB by default). FD_RD_DUMP's zlib calls are stubs.
+`E32Main` runs the test under a TRAP with a cleanup stack (P.I.P.S. pushes onto it: E32USER-CBase 66 without the TRAP)
+and sets `MESA_LOG=syslog` and debug log levels, so EGL's, the loader's and freedreno's messages appear as `mesa: ...`
+lines. `neogl fake` sets `NEODRM_FAKE_A615`: on QEMU `virt`, whose stub GPU reports chip 0, neodrm then answers an
+A615's GPU id, chip id and GMEM, so EGL, the GLES 3.2 context, the shader compiler and the submits all run; the stub
+runs no command, so the pixel checks fail (3 failed, the expected result). Plain `neogl` on `virt` fails at
+`eglInitialize` (exit 1) after opening the device.
 
 ## Size (egltest.elf, `--gc-sections`, ARM state)
 
@@ -94,7 +100,7 @@ commit. "compat" in the table means this folder, added in the commit that adds t
 | No `log2`/`log2f` in C | u_math.c, nir constant folding, tgsi | compat: frexp-based, exact for powers of two (as the browser SDK's C++ one) | compat |
 | No `getline` | ir3 assembler lexer | compat: an inline implementation | compat |
 | No `poll.h` (our ossrv exports `poll`) | util/libsync.h | compat/poll.h matching ossrv's `neo_posix.cpp` | compat |
-| No `syslog.h` | util/log.c | compat/syslog.h: no-op (shortcut: messages are dropped) | compat |
+| No `syslog.h` | util/log.c | compat/syslog.h declares `syslog`; neodrm_euser.cpp prints each message to the debug log (`mesa: ...`), so `MESA_LOG=syslog` shows Mesa's messages on the device | compat |
 | No `mkstemps` | util/log.c (`MESA_LOG_FILE_AUTO`) | compat: fails, so only `MESA_LOG_FILE` works | compat |
 | No `sys/syscall.h` (`syscall(SYS_gettid)`) | freedreno_util.h `DBG()` | compat: the pthread id stands in for the tid | compat |
 | `open_memstream` called directly | freedreno/ir3/ir3_shader.c | compat: a tmpfile stand-in. The disasm round trip works; IR3_SHADER_DEBUG dumps print nothing | compat |

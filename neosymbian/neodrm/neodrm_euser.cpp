@@ -6,6 +6,10 @@
 #include <e32svr.h>
 #include <u32hal.h>
 #include <errno.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include <e32debug.h>
 #include "neo_gpu.h"
 extern "C" {
 #include "neodrm.h"
@@ -126,4 +130,19 @@ extern "C" bool neosymbian_get_total_physical_memory(uint64_t* aSize)
 		return false;
 	*aSize = (uint64_t)(TUint)info().iTotalRamInBytes;
 	return true;
+	}
+
+// Mesa's log with MESA_LOG=syslog (compat/syslog.h): one debug-log line per message, cut at 200 bytes (the debug
+// monitor faults on lines over 256)
+extern "C" void syslog(int /*aPriority*/, const char* aFmt, ...)
+	{
+	char line[200];
+	va_list ap;
+	va_start(ap, aFmt);
+	vsnprintf(line, sizeof(line), aFmt, ap);
+	va_end(ap);
+	size_t n = strlen(line);
+	if (n && line[n - 1] == '\n')
+		line[n - 1] = 0;
+	RDebug::Printf("mesa: %s", line);
 	}

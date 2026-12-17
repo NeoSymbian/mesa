@@ -85,8 +85,10 @@ static void check_pixels(const unsigned *px)
 int neogl_run(void)
 {
    failures = 0;
+   say("neogl: EGL display");
    EGLDisplay dpy = eglGetPlatformDisplay(EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, NULL);
    EGLint major = 0, minor = 0;
+   say("neogl: eglInitialize");
    if (dpy == EGL_NO_DISPLAY || !eglInitialize(dpy, &major, &minor)) {
       say("neogl: no EGL display (eglGetError 0x%x)", eglGetError());
       check(0, "EGL display");

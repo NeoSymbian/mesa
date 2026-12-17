@@ -426,11 +426,27 @@ static int submit(struct drm_msm_gem_submit *s)
    return r;
 }
 
+/* NEODRM_FAKE_A615 (tests on QEMU virt, whose stub GPU reports no chip): an A615's identity where the device gives
+ * 0, so freedreno builds its screen, compiles and submits; the stub runs nothing, so rendered pixels are not real */
+static int get_param(struct drm_msm_param *a)
+{
+   int r = ctl(NEO_GPU_GET_PARAM, a);
+   if (r || a->value || !getenv("NEODRM_FAKE_A615"))
+      return r;
+   switch (a->param) {
+   case MSM_PARAM_GPU_ID: a->value = 615; break;
+   case MSM_PARAM_CHIP_ID: a->value = 0x06010500; break;
+   case MSM_PARAM_GMEM_SIZE: a->value = 512 * 1024; break;
+   case MSM_PARAM_GMEM_BASE: a->value = 0x100000; break;
+   }
+   return 0;
+}
+
 static int msm_cmd(unsigned cmd, void *arg)
 {
    switch (cmd) {
    case DRM_MSM_GET_PARAM:
-      return ctl(NEO_GPU_GET_PARAM, arg);
+      return get_param(arg);
    case DRM_MSM_SET_PARAM:
       return ctl(NEO_GPU_SET_PARAM, arg);
    case DRM_MSM_GEM_NEW: {
