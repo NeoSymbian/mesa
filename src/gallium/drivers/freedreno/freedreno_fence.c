@@ -110,6 +110,8 @@ fd_fence_destroy(struct pipe_fence_handle *fence)
    if (fence->fence)
       fd_fence_del(fence->fence);
 
+   /* NeoSymbian: as fd_fence_del's: a mutex and a condvar without futexes, one fence a batch */
+   util_queue_fence_destroy(&fence->ready);
    FREE(fence);
 }
 

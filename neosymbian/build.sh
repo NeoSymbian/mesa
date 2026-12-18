@@ -45,6 +45,9 @@ armv8-symbian-gcc -O2 -Wall -isystem "$HERE/compat" -I"$HERE/libdrm-stub/include
 	-c "$HERE/neodrm/neodrm.c" -o "$B/neosymbian/neodrm.o"
 armv8-symbian-g++ -O2 -Wall -I"$KERNEL/baseport/arm64/common/inc" -iquote "$HERE/compat" \
 	-c "$HERE/neodrm/neodrm_euser.cpp" -o "$B/neosymbian/neodrm_euser.o"
+# GL3: neodrm as one archive for the browser's engine (NEOWEBE links it with libneomesa.a, std/webengine's build.rs)
+rm -f "$B/neosymbian/libneodrm.a"
+armv8-symbian-ar rcs "$B/neosymbian/libneodrm.a" "$B/neosymbian/neodrm.o" "$B/neosymbian/neodrm_euser.o"
 # The link test: egltest + the archive + neodrm + the glue stubs, into an ELF (the real EXE link, into an E32 image, is
 # build's build_rust_exe.py)
 armv8-symbian-gcc -O2 -I"$SRC/include" -c "$HERE/test/egltest.c" -o "$B/neosymbian/egltest.o"

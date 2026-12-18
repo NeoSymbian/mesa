@@ -395,6 +395,13 @@ static void test_prime(int fd)
    CHECK(drmPrimeFDToHandle(fd, pfd, &h2) == 0 && h2 == h);
    CHECK(drmPrimeFDToHandle(fd, fd, &h2) == -1 && errno == EBADF);
    CHECK(neosymbian_close(pfd) == 0 && mock_open_handles() == 0);
+   /* GL3: a chunk handle from another process (the mock's export makes one) as a prime fd, imported to the buffer */
+   struct neo_gpu_share k = {.handle = h};
+   CHECK(neodrm_transport_default()->control(NEO_GPU_GEM_EXPORT, &k) == 0);
+   int cfd = neodrm_prime_fd_from_chunk(k.chunk);
+   CHECK(cfd >= 0 && neosymbian_lseek(cfd, 0, SEEK_END) == 12288);
+   CHECK(drmPrimeFDToHandle(fd, cfd, &h2) == 0 && h2 == h);
+   CHECK(neosymbian_close(cfd) == 0 && mock_open_handles() == 0);
    gem_close(fd, h);
 }
 
