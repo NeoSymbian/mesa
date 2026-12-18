@@ -9,6 +9,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include <sys/stat.h>
 #include <e32debug.h>
 #include "neo_gpu.h"
@@ -94,7 +95,32 @@ static void Close()
 	gChannel = 0;
 	}
 
-static int Control(int aFn, void* a1) { return Errno(Gpu().Control(aFn, a1)); }
+// GL7: each control's calls and time since the last neodrm_stats, for the engine's 2 s line (index 0: Map)
+const int KStats = 32;
+static uint32_t gCalls[KStats];
+static uint64_t gNs[KStats];
+
+static uint64_t Now()
+	{
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (uint64_t)t.tv_sec * 1000000000u + t.tv_nsec;
+	}
+
+static void Count(int aIndex, uint64_t aStart)
+	{
+	__atomic_add_fetch(&gCalls[aIndex], 1, __ATOMIC_RELAXED);
+	__atomic_add_fetch(&gNs[aIndex], Now() - aStart, __ATOMIC_RELAXED);
+	}
+
+static int Control(int aFn, void* a1)
+	{
+	uint64_t t = Now();
+	TInt r = Gpu().Control(aFn, a1);
+	if (aFn > 0 && aFn < KStats)
+		Count(aFn, t);
+	return Errno(r);
+	}
 
 static int Request(int aFn, void* a1)
 	{
@@ -106,10 +132,32 @@ static int Request(int aFn, void* a1)
 
 static void* Map(int32_t aChunk, uint64_t* aSize)
 	{
+	uint64_t t = Now();
 	RChunk c;
 	c.SetHandle(aChunk);
 	*aSize = (uint64_t)c.Size();
-	return c.Base();
+	void* p = c.Base();
+	Count(0, t);
+	return p;
+	}
+
+// " name calls/total us" for each control called since the last call (then cleared), into aBuf; its length
+extern "C" int neodrm_stats(char* aBuf, int aLen)
+	{
+	static const char* const KNames[] = {"map", "param", "setparam", "new", "info", "close", "prep", "fini",
+		"madvise", "export", "import", "qnew", "qclose", "qquery", "submit", "wait", "fw", "sonew", "sodel", "soreset",
+		"sosignal", "sowait", "soquery", "soexport", "soimport"};
+	const int names = sizeof(KNames) / sizeof(KNames[0]);
+	int n = 0;
+	for (int i = 0; i < KStats && n < aLen; ++i)
+		{
+		uint32_t calls = __atomic_exchange_n(&gCalls[i], 0, __ATOMIC_RELAXED);
+		uint64_t ns = __atomic_exchange_n(&gNs[i], 0, __ATOMIC_RELAXED);
+		if (calls)
+			n += snprintf(aBuf + n, aLen - n, " %s %u/%u us", i < names ? KNames[i] : "?", (unsigned)calls,
+				(unsigned)(ns / 1000));
+		}
+	return n < aLen ? n : aLen - 1;
 	}
 
 static void CloseHandle(int32_t aHandle)
