@@ -71,8 +71,12 @@ struct fd_submit_sp {
    flush_submit_list_fn flush_submit_list;
 
    uint32_t seqno;
+
+   uint32_t live;
 };
 FD_DEFINE_CAST(fd_submit, fd_submit_sp);
+
+#define FD_SUBMIT_SP_LIVE 0x5b3a11e5
 
 /* for FD_RINGBUFFER_GROWABLE rb's, tracks the 'finalized' cmdstream buffers
  * and sizes.  Ie. a finalized buffer can have no more commands appended to
