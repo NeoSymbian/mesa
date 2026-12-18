@@ -134,7 +134,7 @@ bo_new(struct fd_device *dev, uint32_t size, uint32_t flags,
    }
 
    /* demote cached-coherent to WC if not supported: */
-   if ((flags & FD_BO_CACHED_COHERENT) && !dev->has_cached_coherent)
+   if ((flags & FD_BO_CACHED_COHERENT) && !dev->has_cached_coherent && !NEO_BO_CACHED(flags))
       flags &= ~FD_BO_CACHED_COHERENT;
 
    bo = fd_bo_cache_alloc(cache, &size, flags);
@@ -679,9 +679,27 @@ fd_bo_prefer_upload(struct fd_bo *bo, unsigned len)
    return false;
 }
 
+static int bo_cpu_prep(struct fd_bo *bo, struct fd_pipe *pipe, uint32_t op);
+
 /* a bit odd to take the pipe as an arg, but it's a, umm, quirk of kgsl.. */
 int
 fd_bo_cpu_prep(struct fd_bo *bo, struct fd_pipe *pipe, uint32_t op)
+{
+   int ret = bo_cpu_prep(bo, pipe, op);
+#if DETECT_OS_SYMBIAN
+   /* NEO_BO_CACHED: once the bo is idle, the kernel's CPU_PREP (after its own retire) drops the CPU's stale lines.
+    * Even when idle: a line may have been fetched while the GPU wrote. -EBUSY (NOSYNC, retire not seen yet) = busy.
+    */
+   uint32_t kop = op & (FD_BO_PREP_READ | FD_BO_PREP_WRITE | FD_BO_PREP_NOSYNC);
+   if (!ret && !suballoc_bo(bo) && NEO_BO_CACHED(bo->alloc_flags) &&
+       (kop & (FD_BO_PREP_READ | FD_BO_PREP_WRITE)))
+      ret = bo->funcs->cpu_prep(bo, pipe, kop);
+#endif
+   return ret;
+}
+
+static int
+bo_cpu_prep(struct fd_bo *bo, struct fd_pipe *pipe, uint32_t op)
 {
    enum fd_bo_state state = fd_bo_state(bo);
 

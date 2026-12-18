@@ -1,10 +1,14 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* NEOGL.EXE's test (docs hardware/gpu-mesa.md, GL1): a surfaceless EGL + GLES context on freedreno draws a red
  * triangle on a blue clear into a 64x64 RGBA8 framebuffer object, reads it back and checks every pixel. The renderer
- * must be an Adreno 615. Returns the number of failed checks; neogl_log (neogl_main.cpp) prints each line. */
+ * must be an Adreno 615. GL5: then times glReadPixels of a fresh 1024x1024 clear, 8 rounds, each a new colour (so a
+ * stale cached line would show), and wants 200 MB/s. Returns the number of failed checks; neogl_log (neogl_main.cpp)
+ * prints each line. */
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
@@ -82,6 +86,46 @@ static void check_pixels(const unsigned *px)
    check(wrong == 0 && red >= 2016 && red <= 2016 + N, "every pixel as drawn");
 }
 
+/* GL5(5): glReadPixels of a 1024x1024 RGBA8 clear, 8 rounds of clear + read, each colour checked */
+static void readback_speed(void)
+{
+   enum { S = 1024, ROUNDS = 8 };
+   GLuint rb, fb;
+   glGenRenderbuffers(1, &rb);
+   glBindRenderbuffer(GL_RENDERBUFFER, rb);
+   glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, S, S);
+   glGenFramebuffers(1, &fb);
+   glBindFramebuffer(GL_FRAMEBUFFER, fb);
+   glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, rb);
+   glViewport(0, 0, S, S);
+   unsigned *px = malloc(S * S * 4);
+   int right = px != NULL;
+   struct timespec t0, t1;
+   clock_gettime(CLOCK_MONOTONIC, &t0);
+   for (int i = 0; px && i < ROUNDS; ++i) {
+      unsigned g = 16 + i * 29;                          /* this round's green, red 255, blue 0, alpha 255 */
+      glClearColor(1, g / 255.0f, 0, 1);
+      glClear(GL_COLOR_BUFFER_BIT);
+      glReadPixels(0, 0, S, S, GL_RGBA, GL_UNSIGNED_BYTE, px);
+      unsigned want = 0xff0000ffu | (g << 8);
+      if (px[0] != want || px[S * S / 2 + 17] != want || px[S * S - 1] != want) {
+         say("neogl: read-back round %d: %08x %08x %08x, want %08x", i, px[0], px[S * S / 2 + 17], px[S * S - 1],
+             want);
+         right = 0;
+      }
+   }
+   clock_gettime(CLOCK_MONOTONIC, &t1);
+   double us = (t1.tv_sec - t0.tv_sec) * 1e6 + (t1.tv_nsec - t0.tv_nsec) / 1e3;
+   unsigned mbs = us > 0 ? (unsigned)(ROUNDS * (double)S * S * 4 / us) : 0;
+   say("neogl: read-back %dx%d x%d: %u us, %u MB/s", S, S, ROUNDS, (unsigned)us, mbs);
+   check(right, "read-back colours");
+   check(mbs >= 200, "read-back at 200 MB/s or more");
+   free(px);
+   glBindFramebuffer(GL_FRAMEBUFFER, 0);
+   glDeleteFramebuffers(1, &fb);
+   glDeleteRenderbuffers(1, &rb);
+}
+
 int neogl_run(const char *args)
 {
    (void)args;
@@ -152,6 +196,8 @@ int neogl_run(const char *args)
    say("neogl: glGetError 0x%x", err);
    check(err == GL_NO_ERROR, "no GL errors");
    check_pixels(px);
+
+   readback_speed();
 
    glDeleteBuffers(1, &vb);
    glDeleteProgram(prog);

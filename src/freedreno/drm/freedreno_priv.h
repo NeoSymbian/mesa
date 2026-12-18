@@ -46,6 +46,15 @@ extern uint64_t os_page_size;
 #define SUBALLOC_ALIGNMENT 64
 #define RING_FLAGS (FD_BO_GPUREADONLY | FD_BO_CACHED_COHERENT | FD_BO_HINT_COMMAND)
 
+#include "util/detect_os.h"
+/* NeoSymbian (GL5): the Adreno 615 doesn't snoop the CPU's caches (no dma-coherent on its SMMU), so the kernel has no
+ * CACHED_COHERENT. It has CACHED: CPU-cached, cleaned at each submit that lists the bo, invalidated at CPU_PREP. That
+ * suits a bo the CPU reads only after fd_bo_cpu_prep (staging read-backs); command buffers, descriptors
+ * (GPUREADONLY) and the fence page (_FD_BO_NOSYNC, polled with no prep) stay WC.
+ */
+#define NEO_BO_CACHED(flags) (DETECT_OS_SYMBIAN && \
+   ((flags) & (FD_BO_CACHED_COHERENT | FD_BO_GPUREADONLY | _FD_BO_NOSYNC)) == FD_BO_CACHED_COHERENT)
+
 /*
  * Stupid/simple growable array implementation:
  */
