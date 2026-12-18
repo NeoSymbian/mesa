@@ -453,8 +453,9 @@ static int msm_cmd(unsigned cmd, void *arg)
       return ctl(NEO_GPU_SET_PARAM, arg);
    case DRM_MSM_GEM_NEW: {
       struct drm_msm_gem_new *a = arg;
-      /* uAPI v1 takes CACHED_COHERENT as CACHED (clean/invalidate at CPU_PREP/FINI), but freedreno never calls
-       * CPU_FINI and writes command buffers with no maintenance: refused, so freedreno falls back to WC */
+      /* the Adreno doesn't snoop: no CACHED_COHERENT, so freedreno's probe fails and its command buffers and fence
+       * page stay WC. MSM_BO_CACHED (staging read-backs, NEO_BO_CACHED) passes: the kernel cleans it at SUBMIT and
+       * invalidates it at CPU_PREP (GL5) */
       if (a->flags & MSM_BO_CACHED_COHERENT)
          return -EINVAL;
       return ctl(NEO_GPU_GEM_NEW, arg);

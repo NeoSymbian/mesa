@@ -156,6 +156,9 @@ static void test_params(int fd)
 static void test_gem(int fd)
 {
    CHECK(gem_new(fd, 4096, MSM_BO_CACHED_COHERENT) == 0); /* refused: freedreno falls back to WC */
+   uint32_t c = gem_new(fd, 4096, MSM_BO_CACHED); /* GL5: staging read-backs, kernel-maintained */
+   CHECK(c && mock.bo[c - 1].flags == MSM_BO_CACHED);
+   gem_close(fd, c);
    uint32_t h = gem_new(fd, 8192, MSM_BO_WC);
    CHECK(h && mock.bo[h - 1].flags == MSM_BO_WC && mock.bo[h - 1].size == 8192);
    CHECK(gem_info(fd, h, MSM_INFO_GET_IOVA) == 0x100000000ULL + (h - 1) * 0x1000000ULL);

@@ -138,7 +138,9 @@ new_handle(struct fd_device *dev, uint32_t size, uint32_t flags, uint32_t *handl
    if (flags & FD_BO_GPUREADONLY)
       msm_flags |= MSM_BO_GPU_READONLY;
 
-   if (flags & FD_BO_CACHED_COHERENT)
+   if (NEO_BO_CACHED(flags) && !dev->has_cached_coherent)
+      msm_flags |= MSM_BO_CACHED; /* NeoSymbian: kernel-maintained, see NEO_BO_CACHED */
+   else if (flags & FD_BO_CACHED_COHERENT)
       msm_flags |= MSM_BO_CACHED_COHERENT;
    else
       msm_flags |= MSM_BO_WC;
