@@ -488,6 +488,21 @@ flush_write_batch(struct fd_resource *rsc) assert_dt
    fd_batch_reference_locked(&b, NULL);
 }
 
+static bool
+flushed_by_tracking(struct fd_batch *batch)
+{
+   static unsigned count;
+
+   if (likely(!batch->flushed))
+      return false;
+
+   count++;
+   if (count <= 5 || !(count % 100))
+      mesa_logw("freedreno: batch %p flushed by its own dependency tracking (%u)",
+                batch, count);
+   return true;
+}
+
 static void
 fd_batch_add_resource(struct fd_batch *batch, struct fd_resource *rsc)
 {
@@ -527,8 +542,14 @@ fd_batch_resource_write(struct fd_batch *batch, struct fd_resource *rsc)
    if (track->write_batch == batch)
       return;
 
-   if (rsc->stencil)
+   if (flushed_by_tracking(batch))
+      return;
+
+   if (rsc->stencil) {
       fd_batch_resource_write(batch, rsc->stencil);
+      if (flushed_by_tracking(batch))
+         return;
+   }
 
    /* note, invalidate write batch, to avoid further writes to rsc
     * resulting in a write-after-read hazard.
@@ -553,6 +574,8 @@ fd_batch_resource_write(struct fd_batch *batch, struct fd_resource *rsc)
          }
 
          flush_write_batch(rsc);
+         if (flushed_by_tracking(batch))
+            return;
       }
 
       foreach_batch (dep, cache, track->batch_mask) {
@@ -581,8 +604,14 @@ fd_batch_resource_read_slowpath(struct fd_batch *batch, struct fd_resource *rsc)
 {
    fd_screen_assert_locked(batch->ctx->screen);
 
-   if (rsc->stencil)
+   if (flushed_by_tracking(batch))
+      return;
+
+   if (rsc->stencil) {
       fd_batch_resource_read(batch, rsc->stencil);
+      if (flushed_by_tracking(batch))
+         return;
+   }
 
    DBG("%p: read %p", batch, rsc);
 
@@ -604,6 +633,8 @@ fd_batch_resource_read_slowpath(struct fd_batch *batch, struct fd_resource *rsc)
       }
 
       flush_write_batch(rsc);
+      if (flushed_by_tracking(batch))
+         return;
    }
 
    fd_batch_add_resource(batch, rsc);
