@@ -175,7 +175,8 @@ u_init_pipe_screen_caps(struct pipe_screen *pscreen, int accel)
 
    caps->throttle = true;
 
-#if defined(HAVE_LIBDRM) && (DETECT_OS_LINUX || DETECT_OS_BSD || DETECT_OS_MANAGARM)
+/* NeoSymbian: neodrm answers DRM_CAP_PRIME too (EGL_EXT_image_dma_buf_import follows from it) */
+#if defined(HAVE_LIBDRM) && (DETECT_OS_LINUX || DETECT_OS_BSD || DETECT_OS_MANAGARM || DETECT_OS_SYMBIAN)
    if (pscreen->get_screen_fd) {
       uint64_t cap;
       int fd = pscreen->get_screen_fd(pscreen);

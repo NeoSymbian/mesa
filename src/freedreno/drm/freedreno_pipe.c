@@ -268,6 +268,9 @@ fd_fence_del_locked(struct fd_fence *f)
    if (f->use_fence_fd && (f->fence_fd != -1))
       close(f->fence_fd);
 
+   /* NeoSymbian: without futexes the fence holds a mutex and a condvar (kernel handles on Symbian): leaked if not
+    * destroyed, ~4 handles a submit until the process runs out */
+   util_queue_fence_destroy(&f->ready);
    free(f);
 }
 
