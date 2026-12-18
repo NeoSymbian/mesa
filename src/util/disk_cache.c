@@ -430,6 +430,7 @@ destroy_put_job(void *job, void *gdata, int thread_index)
 {
    if (job) {
       struct disk_cache_put_job *dc_job = (struct disk_cache_put_job *) job;
+      util_queue_fence_destroy(&dc_job->fence);
       free(dc_job->cache_item_metadata.keys);
       free(job);
    }
