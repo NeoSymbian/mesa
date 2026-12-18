@@ -162,10 +162,19 @@ sa_destroy(struct fd_bo *bo)
    simple_mtx_unlock(&heap->lock);
 }
 
+static void *
+sa_map(struct fd_bo *bo)
+{
+   struct sa_bo *s = to_sa_bo(bo);
+   uint8_t *map = fd_bo_map(s->heap->blocks[block_idx(s)]);
+
+   return map ? map + block_offset(s) : NULL;
+}
+
 static struct fd_bo_funcs heap_bo_funcs = {
       .madvise = sa_madvise,
       .iova = sa_iova,
-      .map = fd_bo_map_os_mmap,
+      .map = sa_map,
       .set_name = sa_set_name,
       .destroy = sa_destroy,
 };
@@ -233,6 +242,12 @@ fd_bo_heap_alloc(struct fd_bo_heap *heap, uint32_t size, uint32_t flags)
       heap->blocks[idx] = fd_bo_new(
             heap->dev, FD_BO_HEAP_BLOCK_SIZE, heap->flags | _FD_BO_HINT_HEAP,
             "heap-%x-block-%u", heap->flags, idx);
+      if (!heap->blocks[idx]) {
+         util_vma_heap_free(&heap->heap, s->offset, size);
+         simple_mtx_unlock(&heap->lock);
+         free(s);
+         return NULL;
+      }
       if (heap->flags == RING_FLAGS)
          fd_bo_mark_for_dump(heap->blocks[idx]);
    }
@@ -248,7 +263,7 @@ fd_bo_heap_alloc(struct fd_bo_heap *heap, uint32_t size, uint32_t flags)
    bo->alloc_flags = flags;
 
    /* Pre-initialize mmap ptr, to avoid trying to os_mmap() */
-   bo->map = ((uint8_t *)fd_bo_map(heap->blocks[idx])) + block_offset(s);
+   bo->map = sa_map(bo);
 
    fd_bo_init_common(bo, heap->dev);
 
