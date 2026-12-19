@@ -64,9 +64,38 @@ check_append_suballoc_bo(struct fd_submit_sp *submit, struct fd_bo *bo, bool che
    return true;
 }
 
+static void __attribute__((noinline, noreturn))
+stale_submit(struct fd_submit_sp *submit, struct fd_bo *bo)
+{
+   uintptr_t self = (uintptr_t)&stale_submit;
+   uintptr_t lo = (self & ~(uintptr_t)0xfffff) - 0x200000;
+   uintptr_t hi = lo + 0x5800000;
+   uintptr_t *sp = (uintptr_t *)__builtin_frame_address(0);
+   char line[200];
+   unsigned n = 0, len = 0;
+
+   mesa_loge("freedreno: stale submit %p (live %08x) bo %p from %p, stale_submit at %p",
+             submit, submit->live, bo, __builtin_return_address(0), (void *)self);
+   for (unsigned i = 0; i < 512 && n < 32; i++) {
+      if (sp[i] < lo || sp[i] >= hi)
+         continue;
+      len += snprintf(line + len, sizeof(line) - len, " %08" PRIxPTR, sp[i]);
+      if (++n % 12 == 0) {
+         mesa_loge("freedreno: stack%s", line);
+         len = 0;
+      }
+   }
+   if (len)
+      mesa_loge("freedreno: stack%s", line);
+   abort();
+}
+
 static inline uint32_t
 check_append_bo(struct fd_submit_sp *submit, struct fd_bo *bo, bool check)
 {
+   if (unlikely(submit->live != FD_SUBMIT_SP_LIVE))
+      stale_submit(submit, bo);
+
    if (suballoc_bo(bo)) {
       if (check) {
          if (!check_append_suballoc_bo(submit, bo, true)) {
@@ -451,6 +480,7 @@ fd_submit_sp_destroy(struct fd_submit *submit)
    if (fd_submit->out_fence)
       fd_fence_del(fd_submit->out_fence);
 
+   fd_submit->live = 0;
    free(fd_submit);
 }
 
@@ -473,6 +503,7 @@ fd_submit_sp_new(struct fd_pipe *pipe, flush_submit_list_fn flush_submit_list)
 
    fd_submit->flush_submit_list = flush_submit_list;
    fd_submit->seqno = seqno_next(&pipe->submit_seqno);
+   fd_submit->live = FD_SUBMIT_SP_LIVE;
 
    submit = &fd_submit->base;
    submit->funcs = &submit_funcs;

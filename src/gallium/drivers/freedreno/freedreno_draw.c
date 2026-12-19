@@ -608,6 +608,7 @@ fd_launch_grid(struct pipe_context *pctx,
 
    batch = fd_context_batch_nondraw(ctx);
    fd_batch_reference(&save_batch, ctx->batch);
+retry:
    fd_batch_reference(&ctx->batch, batch);
 
    fd_screen_lock(ctx->screen);
@@ -656,6 +657,12 @@ fd_launch_grid(struct pipe_context *pctx,
       fd_batch_reference_locked(&save_batch, NULL);
 
    fd_screen_unlock(ctx->screen);
+
+   if (unlikely(batch->flushed)) {
+      fd_batch_reference(&batch, NULL);
+      batch = fd_context_batch_nondraw(ctx);
+      goto retry;
+   }
 
    fd_batch_update_queries(batch);
 

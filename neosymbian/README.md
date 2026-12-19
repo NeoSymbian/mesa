@@ -153,8 +153,12 @@ fd on to P.I.P.S. Why not a loader open hook: `loader_open_device` is only the s
   `INT64_MAX` = forever), so neodrm subtracts the current CLOCK_MONOTONIC time.
 - **Submit flags:** the LDD ignores msm's flag bits except SYNCOBJ_IN/OUT, so neodrm sets those whenever it passes
   sync objects (its own FENCE_FD_IN/OUT ones included).
-- **MSM_BO_CACHED_COHERENT is refused** (the LDD answers KErrNotSupported too), so freedreno's probe fails and it
-  allocates write-combined buffers only; v1 makes every buffer WC.
+- **MSM_BO_CACHED_COHERENT is refused** (the LDD answers KErrNotSupported too: the Adreno 615's SMMU has no
+  `dma-coherent`), so freedreno's probe fails and its command buffers, descriptors and fence page stay write-combined.
+  **MSM_BO_CACHED passes** (GL5): the LDD maps it CPU-cached, cleans it at every SUBMIT that lists it and invalidates
+  it at CPU_PREP. On Symbian freedreno asks for it where it would ask for CACHED_COHERENT on a bo the CPU reads only
+  after `fd_bo_cpu_prep` (`NEO_BO_CACHED` in `freedreno_priv.h`: the staging read-backs of `glReadPixels` and tiled
+  maps, not persistent maps), and `fd_bo_cpu_prep` then always calls the kernel's CPU_PREP for such a bo.
 
 **Not in uAPI v1, so neodrm refuses or works around them:** opaque sync-object fds (`drmSyncobjHandleToFD` without
 EXPORT_SYNC_FILE; Vulkan interop), importing a fence into an existing sync object (sync-file import and TRANSFER wait

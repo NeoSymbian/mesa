@@ -73,6 +73,11 @@ fd_acc_query_resume(struct fd_acc_query *aq, struct fd_batch *batch) assert_dt
    fd_batch_resource_write(batch, fd_resource(aq->prsc));
    fd_screen_unlock(batch->ctx->screen);
 
+   if (unlikely(batch->flushed)) {
+      fd_context_dirty(batch->ctx, FD_DIRTY_QUERY);
+      return;
+   }
+
    aq->batch = batch;
    fd_batch_needs_flush(aq->batch);
    p->resume(aq, aq->batch);

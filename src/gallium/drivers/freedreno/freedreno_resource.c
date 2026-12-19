@@ -6,6 +6,7 @@
  *    Rob Clark <robclark@freedesktop.org>
  */
 
+#include "util/detect_os.h"
 #include "util/format/u_format.h"
 #include "util/format/u_format_rgtc.h"
 #include "util/format/u_format_zs.h"
@@ -192,7 +193,11 @@ realloc_bo(struct fd_resource *rsc, uint32_t size)
       ((prsc->target == PIPE_BUFFER) ? FD_BO_HINT_BUFFER : FD_BO_HINT_IMAGE) |
       COND(rsc->layout.tile_mode, FD_BO_NOMAP) |
       COND((prsc->usage == PIPE_USAGE_STAGING) &&
-           (prsc->flags & PIPE_RESOURCE_FLAG_MAP_COHERENT),
+           ((prsc->flags & PIPE_RESOURCE_FLAG_MAP_COHERENT) ||
+            /* NeoSymbian: also st's ReadPixels staging, a blit target the CPU reads */
+            (DETECT_OS_SYMBIAN && (prsc->bind & PIPE_BIND_RENDER_TARGET))) &&
+           /* NeoSymbian: cached is not coherent, a persistent map is read with no cpu_prep */
+           !(DETECT_OS_SYMBIAN && (prsc->flags & PIPE_RESOURCE_FLAG_MAP_PERSISTENT)),
            FD_BO_CACHED_COHERENT) |
       COND(prsc->bind & PIPE_BIND_SHARED, FD_BO_SHARED) |
       COND(prsc->bind & PIPE_BIND_SCANOUT, FD_BO_SCANOUT);
